@@ -326,6 +326,54 @@ extern "C" void game_state_delete_campaign_session_autosave(const game_options *
         game_state_wait_for_async_save(g_game_state_async_file_state.async_save_address);
     saved_game_files_delete_campaign_session_saved_game_state(options);
 }
+
+bool game_state_header_valid(s_game_state_header *header);
+
+extern "C" bool game_state_write_live_snapshot_for_exit(void)
+{
+    if (g_game_state_async_file_state.async_save_address != 0)
+        game_state_wait_for_async_save(g_game_state_async_file_state.async_save_address);
+
+    if (!game_in_progress())
+        return false;
+    game_globals_storage *game = tls_game_globals();
+    if (game == 0 || game->lost || game->game_finished)
+        return false;
+    if (main_globals.revert_map || main_globals.reset_map)
+        return false;
+    if (tls_cinematic_globals() != 0 && tls_cinematic_globals()->in_progress)
+        return false;
+
+    unsigned char any_dead = 0;
+    unsigned char all_dead = 0;
+    players_death_status_calculate(&any_dead, &all_dead);
+    if (all_dead != 0)
+        return false;
+
+    s_game_state_header *header = game_state_current_header();
+    if (header == 0 || !game_state_header_valid(header))
+        return false;
+
+    s_scenario_game_state *state = &header->scenario.state;
+    state->flags = 1;
+    state->zone_set_index = global_zone_set_index;
+    state->active_structure_bsp_mask = g_active_structure_bsp_mask;
+    state->active_designer_zone_mask = g_active_designer_zone_mask;
+    state->touched_structure_bsp_mask = g_touched_structure_bsp_mask;
+    state->active_cinematic_zone_mask = g_active_cinematic_zone_mask;
+    state->touched_cinematic_zone_mask = g_touched_cinematic_zone_mask;
+
+    // lock_mode 0 runs all before-save procs (object broadphase, Havok, observer, training)
+    // and refreshes the game-state hash in place before persisting.
+    game_state_lock_and_halt_render_thread(0);
+    saved_game_files_write_saved_game_state(
+        (const game_state_header *)header,
+        sizeof(s_game_state_header),
+        game_state_globals.game_state_buffer,
+        k_game_state_file_size);
+    game_state_unlock_and_resume_render_thread(0);
+    return true;
+}
 #endif
 
 void game_state_initialize_for_new_map()

@@ -2642,6 +2642,7 @@ char g_main_save_map_enabled = 1;
 }
 extern "C" long network_squad_session_get_peer_count(void);
 extern "C" void game_state_set_checkpoint_autosave_armed(bool armed);
+extern "C" bool game_state_write_live_snapshot_for_exit(void);
 
 static __forceinline bool main_save_map_should_write_state()
 {
@@ -2655,11 +2656,13 @@ void main_save_map_and_exit_private()
     if (!game_is_cooperative()) {
         saved_film_dispose();
         if (g_main_save_map_enabled != 0 && main_save_map_should_write_state()) {
-            game_state_revert(0);
-            game_state_lock_and_halt_render_thread(0);
-            ::saved_game_files_write_saved_game_state((game_state_header const *)&game_state_globals.headers[game_state_globals.index],
-                0xf998, (void const *)(game_state_globals.game_state_buffer), 0x7e0000);
-            game_state_unlock_and_resume_render_thread(0);
+            if (!game_state_write_live_snapshot_for_exit()) {
+                game_state_revert(0);
+                game_state_lock_and_halt_render_thread(0);
+                ::saved_game_files_write_saved_game_state((game_state_header const *)&game_state_globals.headers[game_state_globals.index],
+                    0xf998, (void const *)(game_state_globals.game_state_buffer), 0x7e0000);
+                game_state_unlock_and_resume_render_thread(0);
+            }
         }
         game_finish();
     }
