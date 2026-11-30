@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# compile_unit.sh <repo> <outdir> <unit.cpp>: game unit -> Mach-O x86_64 object via retargeted IR (see ir2macho.py).
+set -u
+repo=$1; out=$2; unit=$3
+cd "$repo"
+P=port
+name=$(echo "${unit#tu/}" | tr / _)
+flags=(-msse2 -mfpmath=sse -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -ftrivial-auto-var-init=zero
+  -fms-extensions -fms-compatibility -fms-compatibility-version=14 -fno-builtin -nobuiltininc
+  -U_M_X64 -U_M_AMD64 -U_M_IX86 -U__x86_64__ -U__i386__ -U_X86_ -U__SSE__ -U__SSE2__ -U__MMX__
+  -Wno-everything -ferror-limit=0 -fno-caret-diagnostics -fno-rtti -fno-exceptions -fmax-type-align=4
+  -include $P/sdk/include/port_game_compat.h -include $P/sdk/include/port_seh.h
+  -D_M_PPC=1 -D_M_PPCBE -D_XBOX -DXBOX -DNDEBUG -D_WIN32 -D_Complex=_cplx_arg "-D__stdcall=" "-D_stdcall=" "-D__forceinline=inline"
+  -D_STATIC_CPPLIB -DPORT_ZERO_XDK=1 "-DPORT_XDK_CRT_INTRIN_H=\"$repo/$P/sdk/xbox-api/include/intrin.h\"" -DHALO3_64BIT=1
+  -I$P/sdk/include -Iinclude -isystem $P/sdk/xdk-compat/include/xbox -isystem metadata/judge-inputs -isystem $P/sdk/xbox-api/include)
+# Per-unit flags from the unit's `// @flags` line (/TC = C, /J = unsigned char).
+uflags=$(grep -m1 '^// @flags' "$unit" || true)
+lang=(-x c++); [[ $uflags =~ \ /TC( |$) ]] && lang=(-x c)
+[[ $uflags =~ \ /J( |$) ]] && flags+=(-funsigned-char)
+opt=${OPT:--O2}
+clang --target=x86_64-pc-windows-msvc-elf "${flags[@]}" $opt "${lang[@]}" -S -emit-llvm "$unit" -o "$out/$name.raw" 2>"$out/$name.err" \
+  && python3 -I "$repo/$P/build/macos/ir2macho.py" "$out/$name.raw" "$out/$name.ll" \
+  && clang --target=x86_64-apple-macos13 -c -x ir "$out/$name.ll" -o "$out/$name.o" 2>>"$out/$name.err" \
+  && rm -f "$out/$name.raw" "$out/$name.ll" "$out/$name.err" \
+  || { echo "FAIL $unit" >&2; exit 1; }
