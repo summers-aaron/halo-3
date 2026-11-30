@@ -45,8 +45,8 @@
 #define XE_V6_ZERO_TABLE 0x400000u
 #define XE_V6_TABLE_BYTES 128u
 #define XE_V6_TABLE_START 0x400080u
-#define XE_V6_IMAGES 6144u
-#define XE_V6_SAMPLERS 2048u
+#define XE_V6_IMAGES 512u
+#define XE_V6_SAMPLERS 512u
 
 #ifdef __cplusplus
 struct alignas(8) xe_push_v6 {
@@ -63,7 +63,7 @@ static_assert(offsetof(xe_push_v6, vs_chunk_table_off) == 8 && offsetof(xe_push_
               offsetof(xe_push_v6, vs_tex_table_off) == 16 && offsetof(xe_push_v6, ps_tex_table_off) == 20 &&
               offsetof(xe_push_v6, vs_samp_table_off) == 24 && offsetof(xe_push_v6, ps_samp_table_off) == 28,
               "ABI 6 push constant offsets");
-constexpr uint32_t k_xe_v6_slots[] = {4096, 512, 512, 1024, XE_V6_SAMPLERS};
+constexpr uint32_t k_xe_v6_slots[] = {256, 64, 64, 128, XE_V6_SAMPLERS};
 static_assert(k_xe_v6_slots[0] + k_xe_v6_slots[1] + k_xe_v6_slots[2] + k_xe_v6_slots[3] == XE_V6_IMAGES,
               "ABI 6 sampled image count");
 static_assert(XE_V6_CHUNK_COUNT * XE_V6_CHUNK_BYTES == XE_V6_ZERO_TABLE, "ABI 6 arena chunk range");

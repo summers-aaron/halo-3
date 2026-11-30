@@ -603,6 +603,17 @@ static bool supports_xenos_abi6(s_vulkan_backend *backend, const s_device_featur
     backend->vk.vkGetPhysicalDeviceProperties2(backend->physical_device, &query);
     const VkPhysicalDeviceLimits &limits = query.properties.limits;
     constexpr uint32_t constants = 4;
+    {
+        char text[512];
+        snprintf(text, sizeof(text), "vulkan: abi6 check: setUAB images %u samplers %u perStageUAB images %u samplers %u res %u pools %u sets %u ubo %u dyn %u stageRes %u push %u (need %u/%u)",
+                 indexing.maxDescriptorSetUpdateAfterBindSampledImages, indexing.maxDescriptorSetUpdateAfterBindSamplers,
+                 indexing.maxPerStageDescriptorUpdateAfterBindSampledImages, indexing.maxPerStageDescriptorUpdateAfterBindSamplers,
+                 indexing.maxPerStageUpdateAfterBindResources, indexing.maxUpdateAfterBindDescriptorsInAllPools,
+                 limits.maxBoundDescriptorSets, limits.maxPerStageDescriptorUniformBuffers,
+                 limits.maxDescriptorSetUniformBuffersDynamic, limits.maxPerStageResources, limits.maxPushConstantsSize,
+                 (unsigned)XE_V6_IMAGES, (unsigned)XE_V6_SAMPLERS);
+        vulkan_log(backend, text);
+    }
     return indexing.maxDescriptorSetUpdateAfterBindSampledImages >= XE_V6_IMAGES &&
            indexing.maxDescriptorSetUpdateAfterBindSamplers >= XE_V6_SAMPLERS &&
            indexing.maxPerStageDescriptorUpdateAfterBindSampledImages >= XE_V6_IMAGES &&

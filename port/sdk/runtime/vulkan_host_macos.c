@@ -9,6 +9,7 @@ void *port_vk_load_library(void)
     // MoltenVK implements Vulkan over Metal and exports the Vulkan entry points itself (no loader, no ICD manifest). The
     // app bundle's copy first, then Homebrew's, then the dynamic linker's search path.
     static const char *const candidates[] = {
+        "@executable_path/lib/libMoltenVK.dylib",
         "@executable_path/../Frameworks/libMoltenVK.dylib",
         "/opt/homebrew/opt/molten-vk/lib/libMoltenVK.dylib",
         "/usr/local/opt/molten-vk/lib/libMoltenVK.dylib",
