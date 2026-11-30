@@ -10,7 +10,7 @@ export HALO3_DISC=${HALO3_DISC:?set HALO3_DISC to the extracted Halo 3 disc fold
 # Metal argument buffers lift MoltenVK's descriptor limits (the bindless ABI 6 layout needs them).
 export HALO3_WINDOW_MODE=${HALO3_WINDOW_MODE:-windowed}
 export MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=${MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS:-1}
-export HALO3_SHADER_PACK=${HALO3_SHADER_PACK:-$data/shaders/halo3_shaders_abi6.pack}
+export HALO3_SHADER_PACK=${HALO3_SHADER_PACK:-$data/shaders/halo3_shaders_macos.pack}
 # --mute / --no-audio (or HALO3_NO_AUDIO=1): no sound.
 args=()
 for a in "$@"; do

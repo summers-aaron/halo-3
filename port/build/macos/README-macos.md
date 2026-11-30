@@ -1,8 +1,11 @@
 # macOS port (x86_64, runs under Rosetta 2 on Apple silicon)
 
-Status: builds, boots, plays audio (CoreAudio), opens a Cocoa window and renders the main menu through the Vulkan renderer over MoltenVK (verified from HALO3_DUMP_FRAMES output).
-Not yet verified: gameplay rendering; the menu background scene is black. Known gaps: rectangle-list geometry shaders are skipped (MoltenVK has no
-geometry shaders), gamepad rumble/mic/Guide window are untested.
+Status: builds, boots, plays audio (CoreAudio), opens a Cocoa window and renders: the main menu with its 3D background
+and the first campaign level (HUD, weapon, foliage, lighting) through the Vulkan renderer over MoltenVK, checked from
+`HALO3_DUMP_FRAMES` output. Rectangle lists (screen-space copies and effects) go through the tessellator
+(`helper_rect_tess`, shaderpack `--rect-tess`) because MoltenVK has no geometry shaders. A per-frame GPU wait is on
+by default (`HALO3_VULKAN_SYNC=0` to disable): without it Metal loses the device on a stale resource reference that
+Linux and Windows drivers tolerate. Untested: gamepad rumble, voice chat, the on-screen keyboard dialog, the Guide.
 
 ## Build
 1. A **case-sensitive** volume for the repo (the SDK include forwarders collide otherwise):
