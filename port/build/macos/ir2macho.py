@@ -45,6 +45,32 @@ def rename_libc(text: str, names) -> str:
     return pattern.sub(lambda m: '@' + names[m.group(1)], text)
 
 
+# The windows-msvc triple's default calling convention is Win64, so the IR leaves it implicit; the Apple triple's is
+# System V. Every game function and call gets win64cc spelled out (intrinsics and inline asm keep the default).
+LINKAGE = r'(?:(?:private|internal|available_externally|linkonce_odr|linkonce|weak_odr|weak|common|appending|extern_weak|external|dso_local|dso_preemptable|default|hidden|protected) )*'
+EXPLICIT_CC = r'(?!(?:ccc|fastcc|coldcc|win64cc|x86_\w+cc|preserve_\w+cc|swiftcc|cc \d+)\b)'
+DEFINE = re.compile(r'^(define |declare )(' + LINKAGE + r')')
+FMF = r'(?:(?:nnan|ninf|nsz|arcp|contract|afn|reassoc|fast) )*'
+CALL = re.compile(r'\b((?:tail |musttail |notail )?call )(' + FMF + r')')
+
+
+HAS_CC = re.compile(r'\b(?:ccc|fastcc|coldcc|win64cc|x86_\w+cc|preserve_\w+cc|swiftcc|cc \d+)\b')
+
+
+def win64(line: str) -> str:
+    if line.startswith(('define ', 'declare ')):
+        head = line.split('(')[0]
+        if '@llvm.' in head or HAS_CC.search(head):
+            return line
+        return DEFINE.sub(lambda m: m.group(1) + m.group(2) + 'win64cc ', line, count=1)
+    if ' call ' in line and '@llvm.' not in line and ' asm ' not in line:
+        head = line.split(' call ')[0 + 1].split('(')[0] if False else line[line.index(' call ') :].split('(')[0]
+        if HAS_CC.search(head):
+            return line
+        return CALL.sub(lambda m: m.group(1) + m.group(2) + 'win64cc ', line, count=1)
+    return line
+
+
 def weaken(text: str, symbols) -> str:
     """Makes the definitions of `symbols` weak: ld64 has no --allow-multiple-definition (the Linux link's way of
     letting the decompilation define a name twice), but a weak definition yields to a strong one and coalesces with
@@ -79,6 +105,7 @@ def convert(text: str) -> str:
             continue
         if 'comdat' in line:
             line = COMDAT_REF.sub('', line)
+        line = win64(line)
         if 'section "' in line:
             line = fix_section(line)
         out.append(line)

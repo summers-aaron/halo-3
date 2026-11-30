@@ -219,10 +219,11 @@ PORT_MS_ABI float __ms_sqrtf(float x)
 PORT_MS_ABI float __ms_tanf(float x) { return tanf(x); }
 
 /* Clang emits libatomic calls when -fmax-type-align=4 makes 8-byte atomic
- * accesses appear potentially under-aligned. Implement them in ms_abi. */
-PORT_MS_ABI void port_ms_atomic_exchange(size_t size, void *ptr, const void *val, void *ret, int memorder)
+ * accesses appear potentially under-aligned. They are libcalls the backend makes, which use the target's own calling
+ * convention: System V here (the Linux build lowers for a Windows triple, where it is Win64). */
+void port_ms_atomic_exchange(size_t size, void *ptr, const void *val, void *ret, int memorder)
     __asm__("___atomic_exchange");
-PORT_MS_ABI void port_ms_atomic_exchange(size_t size, void *ptr, const void *val, void *ret, int memorder)
+void port_ms_atomic_exchange(size_t size, void *ptr, const void *val, void *ret, int memorder)
 {
     (void)memorder;
     switch (size) {
@@ -234,9 +235,9 @@ PORT_MS_ABI void port_ms_atomic_exchange(size_t size, void *ptr, const void *val
     }
 }
 
-PORT_MS_ABI void port_ms_atomic_store(size_t size, void *ptr, const void *val, int memorder)
+void port_ms_atomic_store(size_t size, void *ptr, const void *val, int memorder)
     __asm__("___atomic_store");
-PORT_MS_ABI void port_ms_atomic_store(size_t size, void *ptr, const void *val, int memorder)
+void port_ms_atomic_store(size_t size, void *ptr, const void *val, int memorder)
 {
     (void)memorder;
     switch (size) {
@@ -248,9 +249,9 @@ PORT_MS_ABI void port_ms_atomic_store(size_t size, void *ptr, const void *val, i
     }
 }
 
-PORT_MS_ABI void port_ms_atomic_load(size_t size, const void *ptr, void *ret, int memorder)
+void port_ms_atomic_load(size_t size, const void *ptr, void *ret, int memorder)
     __asm__("___atomic_load");
-PORT_MS_ABI void port_ms_atomic_load(size_t size, const void *ptr, void *ret, int memorder)
+void port_ms_atomic_load(size_t size, const void *ptr, void *ret, int memorder)
 {
     (void)memorder;
     switch (size) {
