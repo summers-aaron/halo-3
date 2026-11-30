@@ -19,7 +19,7 @@ lang=(-x c++); [[ $uflags =~ \ /TC( |$) ]] && lang=(-x c)
 [[ $uflags =~ \ /J( |$) ]] && flags+=(-funsigned-char)
 opt=${OPT:--O2}
 clang --target=x86_64-pc-windows-msvc-elf "${flags[@]}" $opt "${lang[@]}" -S -emit-llvm "$unit" -o "$out/$name.raw" 2>"$out/$name.err" \
-  && python3 -I "$repo/$P/build/macos/ir2macho.py" "$out/$name.raw" "$out/$name.ll" \
-  && clang --target=x86_64-apple-macos13 -c -x ir "$out/$name.ll" -o "$out/$name.o" 2>>"$out/$name.err" \
+  && python3 -I "$repo/$P/build/macos/ir2macho.py" "$out/$name.raw" "$out/$name.ll" "$repo/$P/sdk/runtime/ms_libc_linux64.map" \
+  && clang --target=x86_64-apple-macos14.4 -c -x ir "$out/$name.ll" -o "$out/$name.o" 2>>"$out/$name.err" \
   && rm -f "$out/$name.raw" "$out/$name.ll" "$out/$name.err" \
   || { echo "FAIL $unit" >&2; exit 1; }
