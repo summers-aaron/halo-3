@@ -463,7 +463,7 @@ static void live_condition_create(void)
 {
     pthread_condattr_t attributes;
     pthread_condattr_init(&attributes);
-    (void)(attributes, CLOCK_MONOTONIC);
+    (void)attributes;
     pthread_cond_init(&g_live_condition, &attributes);
     pthread_condattr_destroy(&attributes);
 }

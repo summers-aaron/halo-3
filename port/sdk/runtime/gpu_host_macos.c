@@ -7,7 +7,7 @@
 #include <sched.h>
 #include <stdlib.h>
 #include <sys/resource.h>
-#include <sys/syscall.h>
+#include <pthread/qos.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -89,7 +89,7 @@ void port_gpu_thread_set_low_priority(void)
     struct sched_param sp = { 0 };
     pthread_setschedparam(pthread_self(), SCHED_BATCH, &sp);
 #endif
-    setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 10);
+    pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
 }
 
 unsigned int port_gpu_cpu_count(void)

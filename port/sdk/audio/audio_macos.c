@@ -63,7 +63,7 @@ static void wake_init_once(void)
 {
     pthread_condattr_t attr;
     pthread_condattr_init(&attr);
-    (void)(attr, CLOCK_MONOTONIC);
+    (void)attr;
     pthread_cond_init(&g_wake_cv, &attr);
     pthread_condattr_destroy(&attr);
 }

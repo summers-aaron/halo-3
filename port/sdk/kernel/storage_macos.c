@@ -40,7 +40,6 @@ int port_host_executable_directory(char *path, unsigned long size)
     uint32_t length = (uint32_t)size - 1;
     if (_NSGetExecutablePath(path, &length) != 0)
         return 0;
-    ssize_t n = (ssize_t)strlen(path);
     char *slash = strrchr(path, '/');
     if (slash == 0)
         return 0;
@@ -60,7 +59,7 @@ int port_host_user_data_directory(char *path, unsigned long size)
     } else {
         const char *home = getenv("HOME");
         if (home != 0 && home[0] != 0)
-            written = snprintf(path, size, "%s/.local/share/halo3", home);
+            written = snprintf(path, size, "%s/Library/Application Support/halo3", home);
     }
     return written > 0 && (unsigned long)written < size;
 }

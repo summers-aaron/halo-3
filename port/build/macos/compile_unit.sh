@@ -4,7 +4,7 @@ set -u
 repo=$1; out=$2; unit=$3
 cd "$repo"
 P=port
-name=$(echo "${unit#tu/}" | tr / _)
+name=$(echo "$unit" | tr / _)
 flags=(-msse2 -mfpmath=sse -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -ftrivial-auto-var-init=zero
   -fms-extensions -fms-compatibility -fms-compatibility-version=14 -fno-builtin -nobuiltininc
   -U_M_X64 -U_M_AMD64 -U_M_IX86 -U__x86_64__ -U__i386__ -U_X86_ -U__SSE__ -U__SSE2__ -U__MMX__
@@ -17,9 +17,10 @@ flags=(-msse2 -mfpmath=sse -fno-strict-aliasing -fwrapv -fno-delete-null-pointer
 uflags=$(grep -m1 '^// @flags' "$unit" || true)
 lang=(-x c++); [[ $uflags =~ \ /TC( |$) ]] && lang=(-x c)
 [[ $uflags =~ \ /J( |$) ]] && flags+=(-funsigned-char)
+case $unit in port/sdk/*|port/probe/*) flags+=(-include $P/sdk/runtime/port_abi.h -iquote $repo/port/sdk -iquote $(dirname $unit));; esac
 opt=${OPT:--O2}
 clang --target=x86_64-pc-windows-msvc-elf "${flags[@]}" $opt "${lang[@]}" -S -emit-llvm "$unit" -o "$out/$name.raw" 2>"$out/$name.err" \
-  && python3 -I "$repo/$P/build/macos/ir2macho.py" "$out/$name.raw" "$out/$name.ll" "$repo/$P/sdk/runtime/ms_libc_linux64.map" \
+  && python3 -I "$repo/$P/build/macos/ir2macho.py" "$out/$name.raw" "$out/$name.ll" ${WEAK:+--weak "$WEAK"} "$repo/$P/sdk/runtime/ms_libc_linux64.map" "$repo/$P/build/macos/game-renames.map" \
   && clang --target=x86_64-apple-macos14.4 -c -x ir "$out/$name.ll" -o "$out/$name.o" 2>>"$out/$name.err" \
-  && rm -f "$out/$name.raw" "$out/$name.ll" "$out/$name.err" \
+  && rm -f "$out/$name.ll" "$out/$name.err" \
   || { echo "FAIL $unit" >&2; exit 1; }

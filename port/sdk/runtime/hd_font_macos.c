@@ -3,6 +3,8 @@
 #ifdef PORT_HAVE_FREETYPE_HEADERS
 #include "port_config.h"
 #include <dlfcn.h>
+#include <mach-o/dyld.h>
+#include <stdint.h>
 #include <limits.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -56,10 +58,9 @@ static FT_Face find_face(FT_Library library)
         return face;
 
     char executable[PATH_MAX];
-    ssize_t length = readlink("/proc/self/exe", executable, sizeof(executable) - 1);
-    if (length <= 0 || length >= (ssize_t)sizeof(executable) - 1)
-        length = 0;
-    executable[length] = '\0';
+    uint32_t executable_size = (uint32_t)sizeof(executable);
+    if (_NSGetExecutablePath(executable, &executable_size) != 0)
+        executable[0] = '\0';
     char *filename = strrchr(executable, '/');
     if (filename)
         *filename = '\0';
@@ -79,16 +80,20 @@ static FT_Face find_face(FT_Library library)
     }
 
     static const char *const system_fonts[] = {
-        "/usr/share/fonts/google-noto/NotoSans-CondensedMedium.ttf",
-        "/usr/share/fonts/google-noto/NotoSans-Medium.ttf",
-        "/usr/share/fonts/google-noto/NotoSans-Regular.ttf",
-        "/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf",
-        "/usr/share/fonts/liberation-sans-fonts/LiberationSans-Regular.ttf",
-        "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "/System/Library/Fonts/Supplemental/Verdana.ttf",
+        "/System/Library/Fonts/Supplemental/Tahoma.ttf",
+        "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+        "/System/Library/Fonts/Geneva.ttf",
+        "/System/Library/Fonts/SFNS.ttf",
+        "/System/Library/Fonts/Helvetica.ttc",
+        "/Library/Fonts/Arial.ttf",
     };
+    char home_font[PATH_MAX];
+    const char *home = getenv("HOME");
+    if (home && snprintf(home_font, sizeof(home_font), "%s/Library/Fonts/NotoSans-Regular.ttf", home) > 0 &&
+        (face = open_face(library, home_font)))
+        return face;
     for (size_t i = 0; i < sizeof(system_fonts) / sizeof(system_fonts[0]); i++) {
         if ((face = open_face(library, system_fonts[i])))
             return face;
@@ -105,7 +110,15 @@ PORT_MS_ABI int port_hd_font_available(void)
         return font.face != NULL;
     font.initialized = 1;
 
-    void *module = dlopen("libfreetype.so.6", RTLD_LAZY | RTLD_LOCAL);
+    static const char *const freetype_names[] = {
+        "/opt/homebrew/opt/freetype/lib/libfreetype.6.dylib",
+        "/usr/local/opt/freetype/lib/libfreetype.6.dylib",
+        "@executable_path/../Frameworks/libfreetype.6.dylib",
+        "libfreetype.6.dylib",
+    };
+    void *module = NULL;
+    for (size_t i = 0; !module && i < sizeof(freetype_names) / sizeof(freetype_names[0]); i++)
+        module = dlopen(freetype_names[i], RTLD_LAZY | RTLD_LOCAL);
     if (!module)
         return 0;
     font.init = dlsym(module, "FT_Init_FreeType");

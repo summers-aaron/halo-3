@@ -310,6 +310,7 @@ static const char *window_system_extension(uint32_t window_system)
     case k_vulkan_window_system_xlib: return VK_KHR_XLIB_SURFACE_EXTENSION_NAME;
     case k_vulkan_window_system_xcb: return VK_KHR_XCB_SURFACE_EXTENSION_NAME;
     case k_vulkan_window_system_wayland: return VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME;
+    case k_vulkan_window_system_metal: return VK_EXT_METAL_SURFACE_EXTENSION_NAME;
     case k_vulkan_window_system_headless: return VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME;
     default: return 0;
     }
@@ -676,7 +677,7 @@ static VkResult create_device(s_vulkan_backend *backend)
     backend->storage_write_without_format = enabled.features.features.shaderStorageImageWriteWithoutFormat != 0;
     backend->occlusion_precise = enabled.features.features.occlusionQueryPrecise != 0;
 
-    const char *extensions[4];
+    const char *extensions[8];
     VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT pipeline_library = {};
     pipeline_library.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT;
     uint32_t extension_count = 0;
@@ -697,6 +698,11 @@ static VkResult create_device(s_vulkan_backend *backend)
                 vulkan_log(backend, "vulkan: the device has no %s: no presentation", VK_KHR_SWAPCHAIN_EXTENSION_NAME);
         }
         backend->presentation = extension_count != 0;
+#ifdef __APPLE__
+        // MoltenVK (a portability implementation): the spec requires enabling the subset extension when the device has it
+        if (has_extension(available, count, "VK_KHR_portability_subset"))
+            extensions[extension_count++] = "VK_KHR_portability_subset";
+#endif
         if (want_checkpoints) {
             if (has_extension(available, count, VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME)) {
                 extensions[extension_count++] = VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME;
@@ -5427,6 +5433,17 @@ extern "C" VkResult vulkan_surface_create_wayland(s_vulkan_backend *backend, voi
     return surface_created(backend,
                            backend->vk.vkCreateWaylandSurfaceKHR(backend->instance, &create, 0, &backend->surface),
                            "vkCreateWaylandSurfaceKHR");
+}
+
+extern "C" VkResult vulkan_surface_create_metal(s_vulkan_backend *backend, void *layer)
+{
+    if (!surface_available(backend, k_vulkan_window_system_metal, backend->vk.vkCreateMetalSurfaceEXT != 0))
+        return VK_ERROR_EXTENSION_NOT_PRESENT;
+    VkMetalSurfaceCreateInfoEXT create = {};
+    create.sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT;
+    create.pLayer = layer;
+    return surface_created(backend, backend->vk.vkCreateMetalSurfaceEXT(backend->instance, &create, 0, &backend->surface),
+                           "vkCreateMetalSurfaceEXT");
 }
 
 extern "C" VkResult vulkan_surface_create_headless(s_vulkan_backend *backend)
