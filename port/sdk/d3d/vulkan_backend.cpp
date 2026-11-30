@@ -4656,6 +4656,18 @@ extern "C" VkResult vulkan_frame_end(s_vulkan_backend *backend, uint32_t wait)
     const VkCommandBuffer uploads = upload_end(backend, frame);
     if (result == VK_SUCCESS)
         result = queue_submit(backend, frame.command_buffer, wait_semaphore, signal_semaphore, frame.fence, uploads);
+#ifdef __APPLE__
+    // Wait for the GPU after every frame unless HALO3_VULKAN_SYNC=0. The renderer retires a resource once its frame's
+    // fence has signalled, but something still reaches it from a later frame's command buffer, which Metal (unlike
+    // the Linux and Windows drivers) turns into a lost device. Stopgap until that stale reference is found.
+    static int sync_frames = -1;
+    if (sync_frames < 0) {
+        const char *text = getenv("HALO3_VULKAN_SYNC");
+        sync_frames = text == 0 || text[0] != '0';
+    }
+    if (sync_frames && result == VK_SUCCESS)
+        vk.vkDeviceWaitIdle(backend->device);
+#endif
     if (result != VK_SUCCESS) {
         vulkan_log(backend, "vulkan: frame submission failed: %s", vulkan_result_string(result));
         if (result == VK_ERROR_DEVICE_LOST)

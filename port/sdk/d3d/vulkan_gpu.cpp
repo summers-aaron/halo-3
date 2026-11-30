@@ -420,7 +420,12 @@ s_gpu_buffer *op_buffer_create(s_gpu_backend *gpu, uint32_t size, uint32_t usage
 }
 void op_buffer_destroy(s_gpu_backend *gpu, s_gpu_buffer *buffer)
 {
+#ifdef __APPLE__
+    // Metal loses the device when a buffer is destroyed under a command buffer still in flight: wait for the frame.
+    vulkan_buffer_retire(vk(gpu), vulkan_gpu_native_buffer(buffer));
+#else
     vulkan_buffer_destroy(vk(gpu), vulkan_gpu_native_buffer(buffer));
+#endif
 }
 void op_buffer_retire(s_gpu_backend *gpu, s_gpu_buffer *buffer)
 {
