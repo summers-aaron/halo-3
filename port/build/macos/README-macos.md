@@ -1,7 +1,7 @@
 # macOS port (x86_64, runs under Rosetta 2 on Apple silicon)
 
-Status: builds, boots, plays audio (CoreAudio), opens a Cocoa window, and brings the Vulkan renderer up over MoltenVK.
-Not yet verified by eye: gameplay rendering. Known gaps: rectangle-list geometry shaders are skipped (MoltenVK has no
+Status: builds, boots, plays audio (CoreAudio), opens a Cocoa window and renders the main menu through the Vulkan renderer over MoltenVK (verified from HALO3_DUMP_FRAMES output).
+Not yet verified: gameplay rendering; the menu background scene is black. Known gaps: rectangle-list geometry shaders are skipped (MoltenVK has no
 geometry shaders), gamepad rumble/mic/Guide window are untested.
 
 ## Build

@@ -22,7 +22,16 @@
 #include <string.h>
 
 // Serialize event dispatch and input sampling across the main, game and render threads.
-static pthread_mutex_t g_window_lock = PTHREAD_MUTEX_INITIALIZER;
+// Recursive: port_window_poll_input (called with the lock held by keyboard_mouse.c) takes it again.
+static pthread_mutex_t g_window_lock;
+__attribute__((constructor(102))) static void window_lock_init(void)
+{
+    pthread_mutexattr_t attributes;
+    pthread_mutexattr_init(&attributes);
+    pthread_mutexattr_settype(&attributes, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&g_window_lock, &attributes);
+    pthread_mutexattr_destroy(&attributes);
+}
 
 void port_window_input_lock(void) { pthread_mutex_lock(&g_window_lock); }
 void port_window_input_unlock(void) { pthread_mutex_unlock(&g_window_lock); }

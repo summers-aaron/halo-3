@@ -8,6 +8,7 @@ repo=$(cd "$here/../../.." && pwd)
 data="${HALO3_DATA:-$HOME/Library/Application Support/halo3}"
 export HALO3_DISC=${HALO3_DISC:?set HALO3_DISC to the extracted Halo 3 disc folder}
 # Metal argument buffers lift MoltenVK's descriptor limits (the bindless ABI 6 layout needs them).
-export MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=1
+export HALO3_WINDOW_MODE=${HALO3_WINDOW_MODE:-windowed}
+export MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=${MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS:-1}
 export HALO3_SHADER_PACK=${HALO3_SHADER_PACK:-$data/shaders/halo3_shaders_abi6.pack}
 exec arch -x86_64 "$repo/build-pc/macos/halo3" "$@"

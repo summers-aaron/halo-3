@@ -1879,6 +1879,12 @@ static void buffer_release(s_vulkan_backend *backend, s_vulkan_buffer *buffer)
 {
     if (buffer == 0)
         return;
+#ifdef __APPLE__
+    // MoltenVK loses the device (Metal "Invalid Resource": a buffer destroyed while a command buffer still needs it)
+    // when pooled buffers are recycled; destroying them as soon as their frame's fence has signalled does not.
+    vulkan_buffer_destroy(backend, buffer);
+    return;
+#endif
     if (buffer->size > VULKAN_BUFFER_POOL_BYTES / 4u || backend->buffer_addresses) {
         vulkan_buffer_destroy(backend, buffer);
         return;
