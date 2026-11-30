@@ -25,3 +25,12 @@ Linux and Windows drivers tolerate. Untested: gamepad rumble, voice chat, the on
   duplicate definitions; clang lowers the result to Mach-O.
 - The process `main` runs the Cocoa loop; the game's `main` (`__real_main`) runs on its own thread (`entry_macos.c`).
 - Platform layers: `port/sdk/*/*_macos.{c,m}`.
+
+## Performance (Apple M3, 10-core GPU, Rosetta 2)
+Measured with `HALO3_FRAME_STATS=300` and `HALO3_GPU_PASS_TRACE=300`: the main menu holds the 30 FPS cap; the first
+campaign level runs at about 16-20 FPS with the GPU taking 35-50 ms a frame (up to ~115 ms in heavy scenes). The GPU is the limit,
+not the CPU. About 60% of GPU time is two scene render passes (~700 draws each, ~7 ms), the rest ~100 small compute
+dispatches and encoder switches. Tried, with no meaningful gain: `spirv-opt` on the shader pack, Metal argument
+buffer mode 1 vs 2, batched buffer destruction instead of the per-frame GPU wait (`HALO3_VULKAN_SYNC=0`), a lower
+output size (`HALO3_RES`, which does not change the internal render size). Reaching 30 FPS in gameplay would need
+renderer work (fewer encoder switches, merged compute dispatches, cheaper bindless texture fetches), not tuning.
