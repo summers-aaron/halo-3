@@ -3312,3 +3312,82 @@ static void pointer_at(int pane, int item, int choose_it, int hover)
 void guide_click(int pane, int item, int choose_it) { pointer_at(pane, item, choose_it, 0); }
 
 void guide_hover(int pane, int item) { pointer_at(pane, item, 0, 1); }
+
+void guide_select_tab(int tab_index)
+{
+    if (tab_index < 0 || tab_index >= GUIDE_TABS)
+        return;
+    guide_effects fx;
+    effects_init(&fx);
+    guide_lock();
+    const int pane_index = g_guide.focus;
+    if (g_guide.open && !g_guide.working && pane_index >= 0 && pane_index < GUIDE_PANES &&
+        g_guide.panes[pane_index].active) {
+        guide_pane *pane = &g_guide.panes[pane_index];
+        if (pane->depth >= 2 && pane_level(pane)->page == GUIDE_PAGE_BLADE &&
+            pane->stack[pane->depth - 2].page == GUIDE_PAGE_MENU) {
+            const int current_blade = pane_level(pane)->arg;
+            const int count = build_level_items(pane_index, &pane->stack[pane->depth - 2], g_menu_items);
+            int tab = 0, current_tab = -1, target_item = -1;
+            for (int i = 0; i < count && tab < GUIDE_TABS; i++) {
+                const guide_item *item = &g_menu_items[i];
+                if (item->id != GUIDE_ITEM_BLADE || !(item->enabled || (int)item->arg == current_blade))
+                    continue;
+                if ((int)item->arg == current_blade)
+                    current_tab = tab;
+                if (tab == tab_index)
+                    target_item = i;
+                tab++;
+            }
+            if (target_item >= 0 && g_menu_items[target_item].enabled &&
+                (int)g_menu_items[target_item].arg != current_blade) {
+                const int blade = (int)g_menu_items[target_item].arg;
+                pane->depth--;
+                pane_level(pane)->selected = target_item;
+                push_page(pane_index, GUIDE_PAGE_BLADE, blade, &fx);
+                guide_sound_post(tab_index < current_tab ? GUIDE_SOUND_LEFT_BUMPER : GUIDE_SOUND_RIGHT_BUMPER);
+            }
+        }
+    }
+    guide_unlock();
+    run_effects(&fx);
+}
+
+void guide_osk_pointer(int pane, int key_index, int choose_it)
+{
+    if (key_index < 0 || key_index >= OSK_COLUMNS * OSK_ROWS)
+        return;
+    guide_effects fx;
+    effects_init(&fx);
+    guide_lock();
+    int index = -1;
+    for (int i = 0, shown = 0; i < GUIDE_PANES && index < 0; i++)
+        if (g_guide.panes[i].active && shown++ == pane)
+            index = i;
+    if (g_guide.open && !g_guide.working && index >= 0) {
+        guide_pane *p = &g_guide.panes[index];
+        const char *grid = osk_grid(p);
+        if (grid != 0) {
+            int grid_len = 0;
+            while (grid[grid_len] != 0)
+                grid_len++;
+            if (key_index < grid_len) {
+                if (g_guide.focus != index || p->osk_menu_focus) {
+                    g_guide.focus = index;
+                    p->osk_menu_focus = 0;
+                    changed(&fx);
+                }
+                if (p->osk_key != key_index) {
+                    p->osk_key = key_index;
+                    changed(&fx);
+                    if (!choose_it)
+                        guide_sound_post(GUIDE_SOUND_HORIZONTAL_NAVIGATION);
+                }
+                if (choose_it)
+                    act(index, GUIDE_KEY_ACCEPT, 0, 0, &fx);
+            }
+        }
+    }
+    guide_unlock();
+    run_effects(&fx);
+}

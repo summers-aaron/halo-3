@@ -181,7 +181,7 @@ PORT_MS_ABI void port_input_mouse_position(int x, int y, int win_w, int win_h)
     g_pointer.y = y;
     g_pointer.width = win_w;
     g_pointer.height = win_h;
-    if (moved && g_ui_cursor)
+    if (moved && g_ui_cursor && !guide_showing() && !port_xam_ui_showing())
         queue_ui_event(port_ui_mouse_move);
 }
 

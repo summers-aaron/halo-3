@@ -11,6 +11,7 @@
 #include "port_window.h"
 #include "port_config.h"
 #include "port_runtime.h"
+#include "halo3_cursor_icon.h"
 #include "../input/port_input.h"
 #include "../xam/guide_host.h"
 #include "../xam/guide_ingame.h"
@@ -151,6 +152,26 @@ typedef struct {
     w_rect rcMonitor, rcWork;
     unsigned long dwFlags;
 } w_monitor_info;
+// BITMAPINFOHEADER (wingdi.h) and ICONINFO (winuser.h), 32-bit and 64-bit.
+typedef struct {
+    unsigned long biSize;
+    long biWidth, biHeight;
+    unsigned short biPlanes, biBitCount;
+    unsigned long biCompression, biSizeImage;
+    long biXPelsPerMeter, biYPelsPerMeter;
+    unsigned long biClrUsed, biClrImportant;
+} w_bitmap_info_header;
+typedef struct {
+    int fIcon;
+    unsigned long xHotspot;
+    unsigned long yHotspot;
+    void *hbmMask;
+    void *hbmColor;
+} w_icon_info;
+typedef char w_bitmap_info_header_size[sizeof(w_bitmap_info_header) == 40 ? 1 : -1];
+typedef char w_icon_info_size[sizeof(w_icon_info) == (sizeof(void *) == 8 ? 32 : 20) ? 1 : -1];
+
+#define W_SM_CXCURSOR 13
 
 static struct {
     unsigned short(__stdcall *RegisterClassExA)(const w_class *);
@@ -181,6 +202,13 @@ static struct {
     int(__stdcall *ClipCursor)(const w_rect *);
     void *(__stdcall *SetCursor)(void *);
     int(__stdcall *GetClientRect)(void *, w_rect *);
+    void *(__stdcall *CreateIconIndirect)(const w_icon_info *);
+    int(__stdcall *DestroyIcon)(void *);
+    int(__stdcall *GetSystemMetrics)(int);
+    void *(__stdcall *CreateDIBSection)(void *, const void *, unsigned int, void **, void *, unsigned long);
+    void *(__stdcall *CreateBitmap)(int, int, unsigned int, unsigned int, const void *);
+    int(__stdcall *DeleteObject)(void *);
+    void *custom_cursor;
     // the window modes (port_config.h): optional, the window stays framed without them
     long(__stdcall *GetWindowLongA)(void *, int);
     long(__stdcall *SetWindowLongA)(void *, int, long);
@@ -579,6 +607,119 @@ static int altgr_control(unsigned int message, w_wparam w, w_lparam l)
            next.time == (unsigned long)g_w.GetMessageTime();
 }
 
+static void *visible_cursor(void)
+{
+    return g_w.custom_cursor != 0 ? g_w.custom_cursor : g_w.LoadCursorA(0, W_IDC_ARROW);
+}
+
+static unsigned int sample_cursor_64_bilinear(float fx, float fy)
+{
+    if (fx < 0.0f)
+        fx = 0.0f;
+    if (fy < 0.0f)
+        fy = 0.0f;
+    const unsigned int max_c = PORT_CURSOR_64_SIZE - 1u;
+    unsigned int x0 = (unsigned int)fx, y0 = (unsigned int)fy;
+    if (x0 > max_c)
+        x0 = max_c;
+    if (y0 > max_c)
+        y0 = max_c;
+    const unsigned int x1 = x0 < max_c ? x0 + 1u : max_c;
+    const unsigned int y1 = y0 < max_c ? y0 + 1u : max_c;
+    const float tx = fx - (float)x0, ty = fy - (float)y0;
+    const float w[4] = { (1.0f - tx) * (1.0f - ty), tx * (1.0f - ty), (1.0f - tx) * ty, tx * ty };
+    const unsigned int p[4] = {
+        k_port_cursor_64_argb[y0 * PORT_CURSOR_64_SIZE + x0],
+        k_port_cursor_64_argb[y0 * PORT_CURSOR_64_SIZE + x1],
+        k_port_cursor_64_argb[y1 * PORT_CURSOR_64_SIZE + x0],
+        k_port_cursor_64_argb[y1 * PORT_CURSOR_64_SIZE + x1],
+    };
+    float ar = 0.0f, ag = 0.0f, ab = 0.0f, aa = 0.0f;
+    for (int i = 0; i < 4; i++) {
+        const float a = (float)((p[i] >> 24) & 0xffu) / 255.0f;
+        const float wa = w[i] * a;
+        ar += (float)((p[i] >> 16) & 0xffu) * wa;
+        ag += (float)((p[i] >> 8) & 0xffu) * wa;
+        ab += (float)(p[i] & 0xffu) * wa;
+        aa += wa;
+    }
+    if (aa <= 0.001f)
+        return 0u;
+    unsigned int r = (unsigned int)(ar / aa + 0.5f);
+    unsigned int g = (unsigned int)(ag / aa + 0.5f);
+    unsigned int b = (unsigned int)(ab / aa + 0.5f);
+    unsigned int a = (unsigned int)(aa * 255.0f + 0.5f);
+    if (r > 255u) r = 255u;
+    if (g > 255u) g = 255u;
+    if (b > 255u) b = 255u;
+    if (a > 255u) a = 255u;
+    return (a << 24) | (r << 16) | (g << 8) | b;
+}
+
+static void *create_halo3_cursor(void)
+{
+    if (g_w.CreateIconIndirect == 0 || g_w.CreateDIBSection == 0 || g_w.CreateBitmap == 0 || g_w.DeleteObject == 0)
+        return 0;
+    int size = g_w.GetSystemMetrics != 0 ? g_w.GetSystemMetrics(W_SM_CXCURSOR) : 32;
+    if (size < 16)
+        size = 16;
+    if (size > 64)
+        size = 64;
+    w_bitmap_info_header bih;
+    __builtin_memset(&bih, 0, sizeof(bih));
+    bih.biSize = sizeof(bih);
+    bih.biWidth = size;
+    bih.biHeight = -size; // top-down 32-bit BGRA
+    bih.biPlanes = 1;
+    bih.biBitCount = 32;
+    void *bits = 0;
+    void *color = g_w.CreateDIBSection(0, &bih, 0, &bits, 0, 0);
+    if (color == 0 || bits == 0) {
+        if (color != 0)
+            g_w.DeleteObject(color);
+        return 0;
+    }
+    unsigned int *dst = (unsigned int *)bits;
+    if (size == (int)PORT_CURSOR_32_SIZE) {
+        __builtin_memcpy(dst, k_port_cursor_32_argb, sizeof(k_port_cursor_32_argb));
+    } else if (size == (int)PORT_CURSOR_64_SIZE) {
+        __builtin_memcpy(dst, k_port_cursor_64_argb, sizeof(k_port_cursor_64_argb));
+    } else {
+        const float ratio = (float)PORT_CURSOR_64_SIZE / (float)size;
+        for (int y = 0; y < size; y++) {
+            const float fy = ((float)y + 0.5f) * ratio - 0.5f;
+            for (int x = 0; x < size; x++) {
+                const float fx = ((float)x + 0.5f) * ratio - 0.5f;
+                dst[y * size + x] = sample_cursor_64_bilinear(fx, fy);
+            }
+        }
+    }
+    unsigned char mask_bits[64 * 8];
+    __builtin_memset(mask_bits, 0, sizeof(mask_bits));
+    void *mask = g_w.CreateBitmap(size, size, 1, 1, mask_bits);
+    void *cursor = 0;
+    if (mask != 0) {
+        w_icon_info info;
+        info.fIcon = 0;
+        if (size == (int)PORT_CURSOR_32_SIZE) {
+            info.xHotspot = PORT_CURSOR_32_HOTSPOT_X;
+            info.yHotspot = PORT_CURSOR_32_HOTSPOT_Y;
+        } else if (size == (int)PORT_CURSOR_64_SIZE) {
+            info.xHotspot = PORT_CURSOR_64_HOTSPOT_X;
+            info.yHotspot = PORT_CURSOR_64_HOTSPOT_Y;
+        } else {
+            info.xHotspot = (PORT_CURSOR_64_HOTSPOT_X * (unsigned int)size + 32u) / PORT_CURSOR_64_SIZE;
+            info.yHotspot = (PORT_CURSOR_64_HOTSPOT_Y * (unsigned int)size + 32u) / PORT_CURSOR_64_SIZE;
+        }
+        info.hbmMask = mask;
+        info.hbmColor = color;
+        cursor = g_w.CreateIconIndirect(&info);
+        g_w.DeleteObject(mask);
+    }
+    g_w.DeleteObject(color);
+    return cursor;
+}
+
 // The window's procedure, on the window thread.
 static w_lresult __stdcall procedure(void *window, unsigned int message, w_wparam w, w_lparam l)
 {
@@ -598,7 +739,7 @@ static w_lresult __stdcall procedure(void *window, unsigned int message, w_wpara
             g_w.GetCursorPos(&point) && g_w.ScreenToClient(window, &point) &&
             g_w.GetClientRect(window, &client) && point.x >= 0 && point.y >= 0 &&
             point.x < client.right && point.y < client.bottom)
-            g_w.SetCursor(__atomic_load_n(&g_w.cursor_hidden, __ATOMIC_ACQUIRE) ? 0 : g_w.LoadCursorA(0, W_IDC_ARROW));
+            g_w.SetCursor(__atomic_load_n(&g_w.cursor_hidden, __ATOMIC_ACQUIRE) ? 0 : visible_cursor());
         return 0;
     }
     if (message == W_WM_APP_MODE) {
@@ -612,6 +753,11 @@ static w_lresult __stdcall procedure(void *window, unsigned int message, w_wpara
     }
     if (message == W_WM_SETFOCUS || message == W_WM_KILLFOCUS) // at once, for port_window_is_focused
         __atomic_store_n(&g_w.focused, message == W_WM_SETFOCUS, __ATOMIC_RELEASE);
+    if (message == W_WM_SIZE && (l & 0xffff) != 0 && (((w_wparam)l >> 16) & 0xffff) != 0) {
+        __atomic_store_n(&g_w.width, (unsigned int)(l & 0xffff), __ATOMIC_RELEASE);
+        __atomic_store_n(&g_w.height, (unsigned int)(((w_wparam)l >> 16) & 0xffff), __ATOMIC_RELEASE);
+        __atomic_add_fetch(&g_w.extent_revision, 1ul, __ATOMIC_RELEASE);
+    }
     if (message == W_WM_KILLFOCUS || message == W_WM_MOVE || message == W_WM_SIZE) {
         if (message == W_WM_KILLFOCUS) {
             __atomic_exchange_n(&g_w.raw_delta, 0, __ATOMIC_RELAXED);
@@ -641,9 +787,8 @@ static w_lresult __stdcall procedure(void *window, unsigned int message, w_wpara
         raw_input(l);
         return g_w.DefWindowProcA(window, message, w, l); // (WM_INPUT's own clean-up)
     }
-    if (message == W_WM_SETCURSOR && (l & 0xffff) == W_HTCLIENT && g_w.SetCursor != 0 &&
-        __atomic_load_n(&g_w.cursor_hidden, __ATOMIC_ACQUIRE)) {
-        g_w.SetCursor(0);
+    if (message == W_WM_SETCURSOR && (l & 0xffff) == W_HTCLIENT && g_w.SetCursor != 0) {
+        g_w.SetCursor(__atomic_load_n(&g_w.cursor_hidden, __ATOMIC_ACQUIRE) ? 0 : visible_cursor());
         return 1;
     }
     if (queued(message)) {
@@ -708,6 +853,15 @@ static int load(void)
     *(void **)&g_w.ClipCursor = host_GetProcAddress(user32, "ClipCursor");
     *(void **)&g_w.SetCursor = host_GetProcAddress(user32, "SetCursor");
     *(void **)&g_w.GetClientRect = host_GetProcAddress(user32, "GetClientRect");
+    *(void **)&g_w.CreateIconIndirect = host_GetProcAddress(user32, "CreateIconIndirect");
+    *(void **)&g_w.DestroyIcon = host_GetProcAddress(user32, "DestroyIcon");
+    *(void **)&g_w.GetSystemMetrics = host_GetProcAddress(user32, "GetSystemMetrics");
+    void *gdi32 = host_LoadLibraryA("gdi32.dll");
+    if (gdi32 != 0) {
+        *(void **)&g_w.CreateDIBSection = host_GetProcAddress(gdi32, "CreateDIBSection");
+        *(void **)&g_w.CreateBitmap = host_GetProcAddress(gdi32, "CreateBitmap");
+        *(void **)&g_w.DeleteObject = host_GetProcAddress(gdi32, "DeleteObject");
+    }
     void *kernel32 = host_GetModuleHandleA("kernel32.dll");
     if (kernel32 != 0)
         *(void **)&g_w.SetThreadExecutionState = host_GetProcAddress(kernel32, "SetThreadExecutionState");
@@ -724,6 +878,8 @@ static int load(void)
                 set_aware();
         }
     }
+    if (g_w.custom_cursor == 0)
+        g_w.custom_cursor = create_halo3_cursor();
     return 1;
 }
 
@@ -823,7 +979,7 @@ static unsigned long __stdcall window_thread(void *parameter)
         wc.style = W_CS_OWNDC;
         wc.lpfnWndProc = procedure;
         wc.hInstance = g_w.instance;
-        wc.hCursor = g_w.LoadCursorA(0, W_IDC_ARROW); // shown over the guide (and wherever the pointer is not captured)
+        wc.hCursor = visible_cursor(); // shown over menus and the guide (and wherever the pointer is not captured)
         wc.lpszClassName = "halo3_port_window";
         if (g_w.RegisterClassExA(&wc) == 0) {
             port_write_error("window: RegisterClassExA failed\n");
@@ -855,6 +1011,14 @@ static unsigned long __stdcall window_thread(void *parameter)
     // (W_WM_APP_MODE); SetWindowPos sends WM_SIZE (the client area's new size), queued for the first pump
     g_w.mode = PORT_WINDOW_MODE_WINDOWED;
     window_mode_apply(request->mode);
+    if (g_w.GetClientRect != 0) {
+        w_rect client;
+        if (g_w.GetClientRect(g_w.window, &client) && client.right > client.left && client.bottom > client.top) {
+            __atomic_store_n(&g_w.width, (unsigned int)(client.right - client.left), __ATOMIC_RELEASE);
+            __atomic_store_n(&g_w.height, (unsigned int)(client.bottom - client.top), __ATOMIC_RELEASE);
+            __atomic_add_fetch(&g_w.extent_revision, 1ul, __ATOMIC_RELEASE);
+        }
+    }
     __atomic_store_n(&g_w.focused, g_w.GetFocus() == g_w.window ? 1 : 0, __ATOMIC_RELEASE);
     request->ok = 1;
     host_SetEvent(request->ready); // `request` is the opener's: not touched past here

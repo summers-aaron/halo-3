@@ -694,6 +694,8 @@ static __forceinline bool main_rasterizer_thread_owns_device()
 // PC (tmp/probe/extra/high_hz_interpolation.cpp, GAME-CHANGES M2): above 30 frames a second, blends the published
 // mirror's tick-driven poses between the previous tick and this one before it is drawn.
 void render_interpolation_apply();
+// PC (port/probe/extra/ui_mouse.cpp): title-menu cursor mode and pointer navigation after user_interface_update.
+void port_ui_mouse_tick();
 // PC (port/sdk/d3d/null_device.cpp): whether frames between ticks are drawn (HALO3_FPS above 30).
 extern "C" unsigned long port_d3d_frames_between_ticks(void);
 #endif
@@ -2804,6 +2806,9 @@ void main_loop_body()
         g_main_gamestate_timing_data->maximum += world_seconds_elapsed;
         g_main_gamestate_timing_data->flags.set(6, halted);
         user_interface_update(seconds_elapsed);
+#if !defined(_XBOX) || defined(__clang__)
+        port_ui_mouse_tick();
+#endif
         closed_caption_update();
         bink_playback_update();
         if (g_saved_film_playback)

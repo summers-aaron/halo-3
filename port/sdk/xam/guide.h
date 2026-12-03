@@ -312,6 +312,10 @@ void guide_keys_released(void);
 void guide_click(int pane, int item, int choose);
 // The pointer moved onto item `item` of pane `pane`: selects it, with the sound of a move when the selection changes.
 void guide_hover(int pane, int item);
+// A click on blade tab `tab_index` (0..tab_count-1) in the focused pane's tab bar.
+void guide_select_tab(int tab_index);
+// Hover (`choose_it` 0) or click (`choose_it` 1) on OSK grid tile `key_index` of the `pane`-th pane shown.
+void guide_osk_pointer(int pane, int key_index, int choose_it);
 
 // ---- Halo 3's menu sounds and timing (the game's UI update: port/probe/extra/guide_menu.cpp) ----
 

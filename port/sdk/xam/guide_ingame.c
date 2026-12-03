@@ -30,8 +30,9 @@ static struct {
     volatile char busy;             // the layout's lock
     guide_ingame_layout layout;     // the regions the renderer last drew (under busy)
     int hover_pane, hover_item;     // the item the pointer selected last (the window's thread); -1 none
+    int hover_osk_pane, hover_osk_key; // the OSK tile the pointer hovered last; -1 none
     unsigned long hover_session;
-} g_ingame = { .wanted = -1, .hover_pane = -1, .hover_item = -1 };
+} g_ingame = { .wanted = -1, .hover_pane = -1, .hover_item = -1, .hover_osk_pane = -1, .hover_osk_key = -1 };
 
 static void layout_lock(void)
 {
@@ -448,6 +449,7 @@ void guide_ingame_pointer(int event, int button, int x, int y, int width, int he
     if (g_ingame.hover_session != session) {
         g_ingame.hover_session = session;
         g_ingame.hover_pane = g_ingame.hover_item = -1;
+        g_ingame.hover_osk_pane = g_ingame.hover_osk_key = -1;
     }
     guide_ingame_hit hit;
     int pane;
@@ -456,13 +458,22 @@ void guide_ingame_pointer(int event, int button, int x, int y, int width, int he
     case GUIDE_POINTER_MOVE:
         // Select an item once on entry so a stationary pointer leaves controller focus alone.
         if (hit.target == GUIDE_TARGET_ITEM) {
+            g_ingame.hover_osk_pane = g_ingame.hover_osk_key = -1;
             if (hit.pane != g_ingame.hover_pane || hit.item != g_ingame.hover_item) {
                 g_ingame.hover_pane = hit.pane;
                 g_ingame.hover_item = hit.item;
                 guide_hover(hit.pane, hit.item);
             }
+        } else if (hit.target == GUIDE_TARGET_OSK_KEY) {
+            g_ingame.hover_pane = g_ingame.hover_item = -1;
+            if (hit.pane != g_ingame.hover_osk_pane || hit.item != g_ingame.hover_osk_key) {
+                g_ingame.hover_osk_pane = hit.pane;
+                g_ingame.hover_osk_key = hit.item;
+                guide_osk_pointer(hit.pane, hit.item, 0);
+            }
         } else {
             g_ingame.hover_pane = g_ingame.hover_item = -1;
+            g_ingame.hover_osk_pane = g_ingame.hover_osk_key = -1;
         }
         break;
     case GUIDE_POINTER_PRESS:
@@ -482,6 +493,8 @@ void guide_ingame_pointer(int event, int button, int x, int y, int width, int he
         case GUIDE_TARGET_NEXT_PANE: guide_key(GUIDE_KEY_NEXT_TAB, 0); break;
         case GUIDE_TARGET_PREVIOUS_TAB: guide_key(GUIDE_KEY_PREVIOUS_TAB, 0); break;
         case GUIDE_TARGET_NEXT_TAB: guide_key(GUIDE_KEY_NEXT_TAB, 0); break;
+        case GUIDE_TARGET_TAB: guide_select_tab(hit.item); break;
+        case GUIDE_TARGET_OSK_KEY: guide_osk_pointer(hit.pane, hit.item, 1); break;
         case GUIDE_TARGET_CLOSE: guide_key(GUIDE_KEY_CLOSE, 0); break;
         case GUIDE_TARGET_SCROLL_UP:
         case GUIDE_TARGET_SCROLL_DOWN:

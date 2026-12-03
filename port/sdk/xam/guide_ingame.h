@@ -42,6 +42,8 @@ enum guide_ingame_target {
     GUIDE_TARGET_SCROLL_DOWN, // a list's "more below" mark
     GUIDE_TARGET_PREVIOUS_TAB, // the LB hint: the blade before (Shift+Tab)
     GUIDE_TARGET_NEXT_TAB,     // the RB hint: the blade after (Tab)
+    GUIDE_TARGET_TAB,          // a specific blade tab in the tab bar (`item`: tab index)
+    GUIDE_TARGET_OSK_KEY,      // a key tile of the in-game OSK grid (`pane`: shown pane, `item`: key index)
 };
 
 #define GUIDE_INGAME_HITS 160

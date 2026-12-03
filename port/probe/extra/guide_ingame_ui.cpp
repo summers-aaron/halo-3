@@ -1390,6 +1390,7 @@ static float draw_osk_grid(s_frame *frame, long pane_index, float x0, float x1, 
         const float ty = cy0 + (cell_h - line_h) * 0.5f - 1.0f;
         const unsigned long color = is_sel ? k_white : special ? k_ice : k_hilite;
         text(frame, wide, font, cx0, ty, cx1, ty + line_h + 4.0f, color, _text_justification_center, false);
+        add_hit(frame, cx0, cy0, cx1, cy1, GUIDE_TARGET_OSK_KEY, pane_index, i);
     }
     return (float)rows * (cell_h + gap) - gap;
 }
@@ -1560,6 +1561,7 @@ static void draw_tabs(const s_frame *frame, const guide_view_pane *pane, float x
         const float middle = cx0 + cell * 0.5f;
         text(frame, fitted, k_font_small, cx0 + 2.0f, label_top, cx0 + cell - 2.0f, label_top + k_line_small + 4.0f,
              current ? k_white : k_ice, _text_justification_center, false);
+        add_hit(frame, cx0, y0, cx0 + cell, y1, GUIDE_TARGET_TAB, -1, i);
         cx0 += cell;
         if (current)
             fill_horizontal(frame, middle - width * 0.5f - 4.0f, y1 - 4.0f, middle + width * 0.5f + 4.0f, y1 - 2.0f,

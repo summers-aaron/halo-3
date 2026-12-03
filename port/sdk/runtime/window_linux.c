@@ -9,6 +9,7 @@
 #include "display_linux.h"
 #include "port_config.h"
 #include "port_runtime.h"
+#include "halo3_cursor_icon.h"
 #include "../input/port_input.h"
 #include "../xam/clipboard.h"
 #include "../xam/guide_host.h"
@@ -900,6 +901,8 @@ static struct {
     const struct wl_interface *registry_iface;
     const struct wl_interface *compositor_iface;
     const struct wl_interface *shm_iface;
+    const struct wl_interface *shm_pool_iface;
+    const struct wl_interface *buffer_iface;
     const struct wl_interface *surface_iface;
     const struct wl_interface *seat_iface;
     const struct wl_interface *pointer_iface;
@@ -970,6 +973,8 @@ static struct {
     struct wl_cursor_theme *cursor_theme;
     struct wl_cursor_image *cursor_image;
     struct wl_proxy *cursor_surface;
+    struct wl_proxy *custom_cursor_buffer;
+    int custom_cursor_w, custom_cursor_h, custom_cursor_hx, custom_cursor_hy;
 
     struct xkb_context *xkb_ctx;
     struct xkb_keymap *xkb_keymap;
@@ -1097,6 +1102,8 @@ static int load_wayland(void)
     WL_LOAD(output_iface, wl_output_interface);
     WL_LOAD(region_iface, wl_region_interface);
 #undef WL_LOAD
+    g_wl_api.shm_pool_iface = (const struct wl_interface *)dlsym(g_wl_api.library, "wl_shm_pool_interface");
+    g_wl_api.buffer_iface = (const struct wl_interface *)dlsym(g_wl_api.library, "wl_buffer_interface");
     g_wl_api.data_dev_mgr_iface = (const struct wl_interface *)dlsym(g_wl_api.library, "wl_data_device_manager_interface");
     g_wl_api.data_device_iface = (const struct wl_interface *)dlsym(g_wl_api.library, "wl_data_device_interface");
     g_wl_api.data_source_iface = (const struct wl_interface *)dlsym(g_wl_api.library, "wl_data_source_interface");
@@ -1435,12 +1442,81 @@ static int wl_key_can_repeat(unsigned int evdev)
     }
 }
 
+static uint32_t cursor_argb_premul(unsigned int argb)
+{
+    const uint32_t a = (argb >> 24) & 0xffu;
+    const uint32_t r = (((argb >> 16) & 0xffu) * a + 127u) / 255u;
+    const uint32_t g = (((argb >> 8) & 0xffu) * a + 127u) / 255u;
+    const uint32_t b = ((argb & 0xffu) * a + 127u) / 255u;
+    return (a << 24) | (r << 16) | (g << 8) | b;
+}
+
+static void wl_create_custom_cursor(void)
+{
+    if (g_wl.shm == 0 || g_wl.compositor == 0 || g_wl_api.shm_pool_iface == 0 || g_wl_api.buffer_iface == 0)
+        return;
+    const char *dir = getenv("XDG_RUNTIME_DIR");
+    if (dir == 0 || dir[0] == 0)
+        dir = "/tmp";
+    const size_t dir_len = strlen(dir);
+    static const char suffix[] = "/halo3-cursor-XXXXXX";
+    if (dir_len + sizeof(suffix) >= 256)
+        return;
+    char path[256];
+    memcpy(path, dir, dir_len);
+    memcpy(path + dir_len, suffix, sizeof(suffix));
+    int fd = mkstemp(path);
+    if (fd < 0)
+        return;
+    unlink(path);
+    const size_t pixel_count = (size_t)PORT_CURSOR_32_SIZE * (size_t)PORT_CURSOR_32_SIZE;
+    const size_t byte_size = pixel_count * sizeof(uint32_t);
+    if (ftruncate(fd, (off_t)byte_size) != 0) {
+        close(fd);
+        return;
+    }
+    uint32_t *dst = (uint32_t *)mmap(0, byte_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (dst == MAP_FAILED) {
+        close(fd);
+        return;
+    }
+    for (size_t i = 0; i < pixel_count; i++)
+        dst[i] = cursor_argb_premul(k_port_cursor_32_argb[i]);
+    munmap(dst, byte_size);
+    struct wl_proxy *pool = g_wl_api.proxy_marshal_constructor(
+        g_wl.shm, 0u, g_wl_api.shm_pool_iface, NULL, fd, (int32_t)byte_size);
+    close(fd);
+    if (pool == 0)
+        return;
+    g_wl.custom_cursor_buffer = g_wl_api.proxy_marshal_constructor(
+        pool, 0u, g_wl_api.buffer_iface, NULL, (int32_t)0, (int32_t)PORT_CURSOR_32_SIZE, (int32_t)PORT_CURSOR_32_SIZE,
+        (int32_t)(PORT_CURSOR_32_SIZE * 4u), (uint32_t)0u);
+    wl_destroy_request(&pool, 1u);
+    if (g_wl.custom_cursor_buffer != 0) {
+        g_wl.custom_cursor_w = (int)PORT_CURSOR_32_SIZE;
+        g_wl.custom_cursor_h = (int)PORT_CURSOR_32_SIZE;
+        g_wl.custom_cursor_hx = (int)PORT_CURSOR_32_HOTSPOT_X;
+        g_wl.custom_cursor_hy = (int)PORT_CURSOR_32_HOTSPOT_Y;
+        if (g_wl.cursor_surface == 0)
+            g_wl.cursor_surface = g_wl_api.proxy_marshal_constructor(g_wl.compositor, 0u, g_wl_api.surface_iface, NULL);
+    }
+}
+
 static void wl_update_cursor_image(void)
 {
     if (g_wl.pointer == 0 || !g_wl.pointer_inside)
         return;
     if (g_wl.grabbed) {
         g_wl_api.proxy_marshal(g_wl.pointer, 0u, g_wl.pointer_enter_serial, NULL, 0, 0);
+        return;
+    }
+    if (g_wl.cursor_surface != 0 && g_wl.custom_cursor_buffer != 0) {
+        g_wl_api.proxy_marshal(g_wl.pointer, 0u, g_wl.pointer_enter_serial, g_wl.cursor_surface,
+                               (int32_t)g_wl.custom_cursor_hx, (int32_t)g_wl.custom_cursor_hy);
+        g_wl_api.proxy_marshal(g_wl.cursor_surface, 1u, g_wl.custom_cursor_buffer, 0, 0);
+        g_wl_api.proxy_marshal(g_wl.cursor_surface, 2u, 0, 0, (int32_t)g_wl.custom_cursor_w,
+                               (int32_t)g_wl.custom_cursor_h);
+        g_wl_api.proxy_marshal(g_wl.cursor_surface, 6u);
         return;
     }
     if (g_wl.cursor_surface != 0 && g_wl.cursor_image != 0 && g_wl_api.cursor_image_get_buffer != 0) {
@@ -2481,6 +2557,7 @@ static void wayland_close_unlocked(void)
     wl_destroy_request(&g_wl.xdg_surface, 0u);
     wl_destroy_request(&g_wl.surface, 0u);
     wl_destroy_request(&g_wl.cursor_surface, 0u);
+    wl_destroy_request(&g_wl.custom_cursor_buffer, 0u);
     if (g_wl.cursor_theme != 0 && g_wl_api.cursor_theme_destroy != 0) {
         g_wl_api.cursor_theme_destroy(g_wl.cursor_theme);
         g_wl.cursor_theme = 0;
@@ -2594,7 +2671,9 @@ static int wayland_window_open(const char *title, unsigned int width, unsigned i
         g_wl.idle_inhibitor =
             g_wl_api.proxy_marshal_constructor(g_wl.idle_mgr, 1u, &g_zwp_idle_inhibitor_iface, NULL, surface);
 
-    if (g_wl.shm != 0 && g_wl_api.cursor_theme_load != 0 && g_wl_api.cursor_theme_get_cursor != 0) {
+    wl_create_custom_cursor();
+    if (g_wl.custom_cursor_buffer == 0 && g_wl.shm != 0 && g_wl_api.cursor_theme_load != 0 &&
+        g_wl_api.cursor_theme_get_cursor != 0) {
         g_wl.cursor_theme = g_wl_api.cursor_theme_load(0, 24, g_wl.shm);
         if (g_wl.cursor_theme != 0) {
             struct wl_cursor *cur = g_wl_api.cursor_theme_get_cursor(g_wl.cursor_theme, "left_ptr");
@@ -2921,6 +3000,17 @@ typedef struct {
     char flags, pad;
 } x_color;
 
+typedef struct {
+    uint32_t version;
+    uint32_t size;
+    uint32_t width;
+    uint32_t height;
+    uint32_t xhot;
+    uint32_t yhot;
+    uint32_t delay;
+    uint32_t *pixels;
+} xcursor_image;
+
 static struct {
     void *library;
     x_display *(*XOpenDisplay)(const char *);
@@ -2956,12 +3046,18 @@ static struct {
     int (*XFreePixmap)(x_display *, unsigned long);
     int (*XDefineCursor)(x_display *, x_window, unsigned long);
     int (*XUndefineCursor)(x_display *, x_window);
+    int (*XFreeCursor)(x_display *, unsigned long);
     int (*XResetScreenSaver)(x_display *);
     void *xi_library;
     int (*XIQueryVersion)(x_display *, int *, int *);
     int (*XISelectEvents)(x_display *, x_window, xi_event_mask *, int);
     int xi_opcode;
+    void *xcursor_library;
+    xcursor_image *(*XcursorImageCreate)(int, int);
+    void (*XcursorImageDestroy)(xcursor_image *);
+    unsigned long (*XcursorImageLoadCursor)(x_display *, const xcursor_image *);
     unsigned long blank_cursor;
+    unsigned long custom_cursor;
     int grabbed;
     int capture_seen;
     unsigned int width, height;
@@ -3039,11 +3135,18 @@ static int load_x11(void)
         LOAD_OPTIONAL(g_x.library, XFreePixmap);
         LOAD_OPTIONAL(g_x.library, XDefineCursor);
         LOAD_OPTIONAL(g_x.library, XUndefineCursor);
+        LOAD_OPTIONAL(g_x.library, XFreeCursor);
         LOAD_OPTIONAL(g_x.library, XResetScreenSaver);
         g_x.xi_library = dlopen("libXi.so.6", RTLD_NOW | RTLD_LOCAL);
         if (g_x.xi_library != 0) {
             LOAD_OPTIONAL(g_x.xi_library, XIQueryVersion);
             LOAD_OPTIONAL(g_x.xi_library, XISelectEvents);
+        }
+        g_x.xcursor_library = dlopen("libXcursor.so.1", RTLD_NOW | RTLD_LOCAL);
+        if (g_x.xcursor_library != 0) {
+            LOAD_OPTIONAL(g_x.xcursor_library, XcursorImageCreate);
+            LOAD_OPTIONAL(g_x.xcursor_library, XcursorImageDestroy);
+            LOAD_OPTIONAL(g_x.xcursor_library, XcursorImageLoadCursor);
         }
 #undef LOAD_OPTIONAL
     }
@@ -3080,6 +3183,21 @@ static void x11_raw_mouse_setup(void)
             g_x.XFreePixmap(g_x.display, bitmap);
         }
     }
+    g_x.custom_cursor = 0;
+    if (g_x.XcursorImageCreate != 0 && g_x.XcursorImageDestroy != 0 && g_x.XcursorImageLoadCursor != 0) {
+        xcursor_image *img = g_x.XcursorImageCreate((int)PORT_CURSOR_32_SIZE, (int)PORT_CURSOR_32_SIZE);
+        if (img != 0) {
+            img->xhot = PORT_CURSOR_32_HOTSPOT_X;
+            img->yhot = PORT_CURSOR_32_HOTSPOT_Y;
+            const size_t pixel_count = (size_t)PORT_CURSOR_32_SIZE * (size_t)PORT_CURSOR_32_SIZE;
+            for (size_t i = 0; i < pixel_count; i++)
+                img->pixels[i] = cursor_argb_premul(k_port_cursor_32_argb[i]);
+            g_x.custom_cursor = g_x.XcursorImageLoadCursor(g_x.display, img);
+            g_x.XcursorImageDestroy(img);
+        }
+    }
+    if (g_x.custom_cursor != 0 && g_x.XDefineCursor != 0)
+        g_x.XDefineCursor(g_x.display, g_x.window, g_x.custom_cursor);
 }
 
 static void x11_mouse_grab(int grab)
@@ -3098,7 +3216,9 @@ static void x11_mouse_grab(int grab)
     } else {
         if (g_x.XUngrabPointer != 0)
             g_x.XUngrabPointer(g_x.display, 0);
-        if (g_x.XUndefineCursor != 0)
+        if (g_x.custom_cursor != 0 && g_x.XDefineCursor != 0)
+            g_x.XDefineCursor(g_x.display, g_x.window, g_x.custom_cursor);
+        else if (g_x.XUndefineCursor != 0)
             g_x.XUndefineCursor(g_x.display, g_x.window);
     }
     g_x.grabbed = grab;
@@ -3567,6 +3687,16 @@ void port_window_close(void)
         port_input_keyboard_attach(0);
         sleep_inhibit_end();
         x11_mouse_grab(0);
+        if (g_x.XFreeCursor != 0) {
+            if (g_x.custom_cursor != 0) {
+                g_x.XFreeCursor(g_x.display, g_x.custom_cursor);
+                g_x.custom_cursor = 0;
+            }
+            if (g_x.blank_cursor != 0) {
+                g_x.XFreeCursor(g_x.display, g_x.blank_cursor);
+                g_x.blank_cursor = 0;
+            }
+        }
         g_x.XDestroyWindow(g_x.display, g_x.window);
         g_x.XCloseDisplay(g_x.display);
         __atomic_store_n(&g_x.display, 0, __ATOMIC_RELEASE);
