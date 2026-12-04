@@ -1,0 +1,2 @@
+# The game's own main() is called by the host entry (port/sdk/runtime/entry_macos.c) on the game thread.
+main __real_main

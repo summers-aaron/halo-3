@@ -262,6 +262,9 @@ static bool load_instance_functions(s_vulkan_backend *backend)
 
 static void report_device_loss(s_vulkan_backend *backend);
 static void destroy_retired(s_vulkan_backend *backend, s_vulkan_frame &frame);
+#ifdef __APPLE__
+static void graveyard_flush(s_vulkan_backend *backend, bool force);
+#endif
 static void buffer_pool_trim(s_vulkan_backend *backend, bool all);
 
 // HALO3_VULKAN_CHECKPOINTS: a checkpoint naming the command recorded next, so a device loss can be placed between
@@ -310,6 +313,7 @@ static const char *window_system_extension(uint32_t window_system)
     case k_vulkan_window_system_xlib: return VK_KHR_XLIB_SURFACE_EXTENSION_NAME;
     case k_vulkan_window_system_xcb: return VK_KHR_XCB_SURFACE_EXTENSION_NAME;
     case k_vulkan_window_system_wayland: return VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME;
+    case k_vulkan_window_system_metal: return VK_EXT_METAL_SURFACE_EXTENSION_NAME;
     case k_vulkan_window_system_headless: return VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME;
     default: return 0;
     }
@@ -676,7 +680,7 @@ static VkResult create_device(s_vulkan_backend *backend)
     backend->storage_write_without_format = enabled.features.features.shaderStorageImageWriteWithoutFormat != 0;
     backend->occlusion_precise = enabled.features.features.occlusionQueryPrecise != 0;
 
-    const char *extensions[4];
+    const char *extensions[8];
     VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT pipeline_library = {};
     pipeline_library.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT;
     uint32_t extension_count = 0;
@@ -697,6 +701,11 @@ static VkResult create_device(s_vulkan_backend *backend)
                 vulkan_log(backend, "vulkan: the device has no %s: no presentation", VK_KHR_SWAPCHAIN_EXTENSION_NAME);
         }
         backend->presentation = extension_count != 0;
+#ifdef __APPLE__
+        // MoltenVK (a portability implementation): the spec requires enabling the subset extension when the device has it
+        if (has_extension(available, count, "VK_KHR_portability_subset"))
+            extensions[extension_count++] = "VK_KHR_portability_subset";
+#endif
         if (want_checkpoints) {
             if (has_extension(available, count, VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME)) {
                 extensions[extension_count++] = VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME;
@@ -1557,6 +1566,9 @@ extern "C" void vulkan_backend_destroy(s_vulkan_backend *backend)
         for (uint32_t i = 0; i < backend->frame_count; i++) {
             s_vulkan_frame &frame = backend->frames[i];
             destroy_retired(backend, frame);
+#ifdef __APPLE__
+            graveyard_flush(backend, true);
+#endif
             vulkan_buffer_destroy(backend, frame.staging_ring);
             free(frame.retired.items);
             destroy_descriptor_pools(backend, &frame.transient_pools);
@@ -1873,6 +1885,12 @@ static void buffer_release(s_vulkan_backend *backend, s_vulkan_buffer *buffer)
 {
     if (buffer == 0)
         return;
+#ifdef __APPLE__
+    // MoltenVK loses the device (Metal "Invalid Resource": a buffer destroyed while a command buffer still needs it)
+    // when pooled buffers are recycled; destroying them as soon as their frame's fence has signalled does not.
+    vulkan_buffer_destroy(backend, buffer);
+    return;
+#endif
     if (buffer->size > VULKAN_BUFFER_POOL_BYTES / 4u || backend->buffer_addresses) {
         vulkan_buffer_destroy(backend, buffer);
         return;
@@ -1999,6 +2017,16 @@ extern "C" void vulkan_buffer_destroy(s_vulkan_backend *backend, s_vulkan_buffer
     backend->image_pass_epoch++;
     if (backend->buffer_addresses)
         vulkan_log(backend, "vulkan: buffer %p destroyed", buffer);
+#ifdef __APPLE__
+    {
+        static int destroy_log = -1;
+        if (destroy_log < 0)
+            destroy_log = getenv("HALO3_VK_DESTROY_LOG") != 0;
+        if (destroy_log)
+            vulkan_log(backend, "vulkan: destroy buffer size %u from %p / %p", (unsigned)buffer->size,
+                       __builtin_return_address(0), __builtin_extract_return_addr(__builtin_return_address(1)));
+    }
+#endif
     backend->vk.vkDestroyBuffer(backend->device, buffer->buffer, 0);
     free_memory(backend, buffer->memory);
     free(buffer);
@@ -2040,7 +2068,32 @@ static void retire(s_vulkan_backend *backend, s_vulkan_buffer *buffer, s_vulkan_
 static void destroy_retired(s_vulkan_backend *backend, s_vulkan_frame &frame)
 {
     for (uint32_t i = 0; i < frame.retired.count; i++) {
+#ifdef __APPLE__
+        // MoltenVK puts every buffer whose device address was taken into each submission's resource set, so a buffer
+        // can still be referenced by a later frame that is in flight: destroy them together behind a full idle.
+        if (frame.retired.items[i].buffer != 0) {
+            s_vulkan_retire_list &yard = backend->buffer_graveyard;
+            if (yard.count == yard.capacity) {
+                const uint32_t capacity = yard.capacity != 0 ? yard.capacity * 2u : 256u;
+                s_vulkan_retired *grown = (s_vulkan_retired *)realloc(yard.items, capacity * sizeof(s_vulkan_retired));
+                if (grown != 0) {
+                    yard.items = grown;
+                    yard.capacity = capacity;
+                }
+            }
+            if (yard.count < yard.capacity) {
+                s_vulkan_retired entry = {};
+                entry.buffer = frame.retired.items[i].buffer;
+                yard.items[yard.count++] = entry;
+                backend->buffer_graveyard_bytes += entry.buffer->size;
+            } else {
+                backend->vk.vkDeviceWaitIdle(backend->device);
+                vulkan_buffer_destroy(backend, frame.retired.items[i].buffer);
+            }
+        }
+#else
         buffer_release(backend, frame.retired.items[i].buffer);
+#endif
         image_destroy_now(backend, frame.retired.items[i].image); // the view epoch moved when it was retired
         if (frame.retired.items[i].pipeline != VK_NULL_HANDLE)
             backend->vk.vkDestroyPipeline(backend->device, frame.retired.items[i].pipeline, 0);
@@ -2070,6 +2123,31 @@ static void destroy_retired(s_vulkan_backend *backend, s_vulkan_frame &frame)
     }
     frame.retired.count = 0;
 }
+
+#ifdef __APPLE__
+// Called at a frame's begin (its slot's fence has signalled): every few frames, or when the graveyard is large, waits
+// for the device and destroys the retired buffers (see destroy_retired).
+static void graveyard_flush(s_vulkan_backend *backend, bool force)
+{
+    s_vulkan_retire_list &yard = backend->buffer_graveyard;
+    if (yard.count == 0)
+        return;
+    static int frames = 0;
+    if (frames == 0) {
+        const char *text = getenv("HALO3_VK_GRAVEYARD_FRAMES");
+        frames = text != 0 && atoi(text) > 0 ? atoi(text) : 8;
+    }
+    backend->buffer_graveyard_frames++;
+    if (!force && backend->buffer_graveyard_frames < (uint32_t)frames && backend->buffer_graveyard_bytes < (96ull << 20))
+        return;
+    backend->vk.vkDeviceWaitIdle(backend->device);
+    for (uint32_t i = 0; i < yard.count; i++)
+        vulkan_buffer_destroy(backend, yard.items[i].buffer);
+    yard.count = 0;
+    backend->buffer_graveyard_frames = 0;
+    backend->buffer_graveyard_bytes = 0;
+}
+#endif
 
 extern "C" void vulkan_buffer_retire(s_vulkan_backend *backend, s_vulkan_buffer *buffer)
 {
@@ -4470,6 +4548,9 @@ extern "C" VkResult vulkan_frame_begin(s_vulkan_backend *backend)
     if (frame.bindless_serial > backend->bindless_completed)
         backend->bindless_completed = frame.bindless_serial;
     destroy_retired(backend, frame);
+#ifdef __APPLE__
+    graveyard_flush(backend, false);
+#endif
     buffer_pool_trim(backend, false);
     if (frame.occlusion_pool != VK_NULL_HANDLE) {
         // the slot's fence has signalled: read all used occlusion slots in one call before the pool is reset
@@ -4644,6 +4725,19 @@ extern "C" VkResult vulkan_frame_end(s_vulkan_backend *backend, uint32_t wait)
     const VkCommandBuffer uploads = upload_end(backend, frame);
     if (result == VK_SUCCESS)
         result = queue_submit(backend, frame.command_buffer, wait_semaphore, signal_semaphore, frame.fence, uploads);
+#ifdef __APPLE__
+    // Wait for the GPU after every frame unless HALO3_VULKAN_SYNC=0 (then retired buffers are destroyed in batches behind
+    // an idle, HALO3_VK_GRAVEYARD_FRAMES; measured no faster in the jungle level, where the GPU is the limit). The renderer retires a resource once its frame's
+    // fence has signalled, but something still reaches it from a later frame's command buffer, which Metal (unlike
+    // the Linux and Windows drivers) turns into a lost device. Stopgap until that stale reference is found.
+    static int sync_frames = -1;
+    if (sync_frames < 0) {
+        const char *text = getenv("HALO3_VULKAN_SYNC");
+        sync_frames = text == 0 || text[0] != '0';
+    }
+    if (sync_frames && result == VK_SUCCESS)
+        vk.vkDeviceWaitIdle(backend->device);
+#endif
     if (result != VK_SUCCESS) {
         vulkan_log(backend, "vulkan: frame submission failed: %s", vulkan_result_string(result));
         if (result == VK_ERROR_DEVICE_LOST)
@@ -5427,6 +5521,17 @@ extern "C" VkResult vulkan_surface_create_wayland(s_vulkan_backend *backend, voi
     return surface_created(backend,
                            backend->vk.vkCreateWaylandSurfaceKHR(backend->instance, &create, 0, &backend->surface),
                            "vkCreateWaylandSurfaceKHR");
+}
+
+extern "C" VkResult vulkan_surface_create_metal(s_vulkan_backend *backend, void *layer)
+{
+    if (!surface_available(backend, k_vulkan_window_system_metal, backend->vk.vkCreateMetalSurfaceEXT != 0))
+        return VK_ERROR_EXTENSION_NOT_PRESENT;
+    VkMetalSurfaceCreateInfoEXT create = {};
+    create.sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT;
+    create.pLayer = layer;
+    return surface_created(backend, backend->vk.vkCreateMetalSurfaceEXT(backend->instance, &create, 0, &backend->surface),
+                           "vkCreateMetalSurfaceEXT");
 }
 
 extern "C" VkResult vulkan_surface_create_headless(s_vulkan_backend *backend)
