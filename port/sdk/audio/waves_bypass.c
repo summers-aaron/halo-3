@@ -102,9 +102,11 @@ typedef struct waves_state {
 
 static waves_state g_states[WAVES_MAX_STATES];
 static volatile int g_state_count;
-static void *(PORT_MS_ABI *g_allocate)(int size);
-static void (PORT_MS_ABI *g_free)(void *pointer);
-static void *(PORT_MS_ABI *g_reallocate)(void *pointer, int size);
+// The game's allocators, recorded by waves_set_memory_procedures. The bypass never allocates, so only the last
+// call's values are kept; unused marks them as write-only bookkeeping.
+static void *(PORT_MS_ABI *g_allocate)(int size) __attribute__((unused));
+static void (PORT_MS_ABI *g_free)(void *pointer) __attribute__((unused));
+static void *(PORT_MS_ABI *g_reallocate)(void *pointer, int size) __attribute__((unused));
 
 static int name_is(const char *name, const char *suffix)
 {

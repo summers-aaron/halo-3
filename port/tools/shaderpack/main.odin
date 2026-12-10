@@ -56,7 +56,8 @@ import "vendor:zlib"
 import xenos "../xenos_spirv"
 
 BUILDER_VERSION: string : "shaderpack 1"
-DXC_DEFAULT :: "/home/aaron/.local/bin/dxc"
+// dxc comes from the PATH (override with DXC); Android/Windows SDK copies are found the same way.
+DXC_DEFAULT :: "dxc"
 
 Stage :: enum u8 {
 	VS = 0,

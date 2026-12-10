@@ -18,6 +18,7 @@
 #include "camera/observer.h"
 #include "units/bipeds.h"
 #include "interface/chud/chud.h"
+#include "../../port/sdk/runtime/port_config.h"
 #include "interface/user_interface_controller.h"
 #include "math/matrix_math.h"
 #include "units/unit_types.h"
@@ -235,6 +236,10 @@ void c_first_person_camera::update(long user_index, float elapsed_time, s_observ
                 &player_control_globals->states[user_index].action.look, &forward);
         first_person_camera_for_unit_and_vector(m_target, &forward, command);
         real_point2d crosshair = global_game_globals->player_control[0].crosshair_location;
+        // Centered zeroes the view offset, so the camera aims where the
+        // reticle is drawn (the CHUD anchors it by the direction error this produces) and the weapon follows.
+        if (port_config_center_crosshair())
+            crosshair.y = 0.0f;
         set_real_vector2d(&command->focus_offset, 1.0f, crosshair.y);
         long object_index = m_target;
         unit_datum *unit = first_person_camera_unit_get_absolute(object_index);

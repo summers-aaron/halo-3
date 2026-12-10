@@ -499,6 +499,10 @@ extern "C" long render_camera_build_first_person_models(long user_index, long ob
     }
     real_matrix4x3 camera;
     c_player_view::get_player_render_camera_orientation(&camera);
+    // aim the first-person rig at a centred reticle before the
+    // camera adjustment is conjugated out below. One rigid transform about the eye moves weapon, hands and effects
+    // together; first_person_weapons_apply_center_crosshair applies the same one to the effects camera estimate.
+    first_person_weapons_apply_center_crosshair(&camera);
     const real_matrix4x3 *adjustment = render_cameras_first_person_adjustment(user_index);
     if (adjustment)
     {

@@ -658,6 +658,78 @@ static const char *const k_l10n[PORT_L10N_STR_COUNT][PORT_L10N_LANG_COUNT] = {
         "此光碟的遊戲文字與多人遊戲播報語言 (若無則預設為英文)。",
         "Idioma do texto e narrador multijogador deste disco (inglês se indisponível)."
     },
+    [PORT_L10N_SET_FOV] = {
+        "Field of View", "視野角", "Sichtfeld", "Champ de vision",
+        "Campo de visión", "Campo de visión", "Campo visivo", "시야각", "視野", "Campo de visão"
+    },
+    [PORT_L10N_SET_FOV_ABOUT] = {
+        "The view's width: 80 to 120 degrees across at 16:9. Original is the game's own; wider screens widen it alike.",
+        "視野の広さ: 16:9で80〜120度。オリジナルはゲーム本来の視野で、ワイド画面では同じ比率で広がります。",
+        "Die Breite der Sicht: 80 bis 120 Grad bei 16:9. Original ist die eigene Sicht des Spiels; breitere Bildschirme erweitern sie gleichermaßen.",
+        "La largeur de la vue: 80 à 120 degrés en 16:9. Original est la vue du jeu; les écrans plus larges l'élargissent de même.",
+        "La anchura de la vista: 80 a 120 grados en 16:9. Original es la del juego; las pantallas más anchas la amplían igual.",
+        "La anchura de la vista: 80 a 120 grados en 16:9. Original es la del juego; las pantallas más anchas la amplían igual.",
+        "L'ampiezza della visuale: da 80 a 120 gradi in 16:9. Originale è quella del gioco; gli schermi più larghi la allargano allo stesso modo.",
+        "시야의 너비: 16:9에서 80~120도. 원본은 게임 자체의 시야이며, 더 넓은 화면에서는 같은 비율로 넓어집니다.",
+        "視野寬度：16:9 下為 80 至 120 度。原始為遊戲原本的視野；較寬的螢幕會依比例加寬。",
+        "A largura da visão: 80 a 120 graus em 16:9. Original é a do jogo; telas mais largas a ampliam igualmente."
+    },
+    [PORT_L10N_SET_VIEWMODEL_FOV] = {
+        "Weapon Field of View", "武器の視野角", "Waffen-Sichtfeld", "Champ de vision de l'arme",
+        "Campo de visión del arma", "Campo de visión del arma", "Campo visivo dell'arma", "무기 시야각", "武器視野", "Campo de visão da arma"
+    },
+    [PORT_L10N_SET_VIEWMODEL_FOV_ABOUT] = {
+        "The gun and hands' own width, apart from the view: Original keeps their authored view, so a wider view does not stretch the gun.",
+        "銃と手の視野角を本体の視野と別に設定します。オリジナルは製作者の視野を保つため、広い視野でも銃が伸びません。",
+        "Die eigene Breite von Waffe und Händen, getrennt von der Sicht: Original behält ihre vorgegebene Sicht, damit eine weitere Sicht die Waffe nicht verzerrt.",
+        "La largeur propre de l'arme et des mains, distincte de la vue: Original garde leur vue d'origine, ainsi une vue plus large n'étire pas l'arme.",
+        "La anchura propia del arma y las manos, aparte de la vista: Original mantiene su vista original, así una vista más amplia no estira el arma.",
+        "La anchura propia del arma y las manos, aparte de la vista: Original mantiene su vista original, así una vista más amplia no estira el arma.",
+        "L'ampiezza propria dell'arma e delle mani, separata dalla visuale: Originale mantiene la loro visuale, così una visuale più ampia non allunga l'arma.",
+        "총과 손의 시야각을 본체 시야와 별도로 설정합니다. 원본은 제작된 시야를 유지하므로 넓은 시야에서도 총이 늘어나지 않습니다.",
+        "槍與雙手的視野寬度，與主視野分開設定：原始會保留原本的視野，因此較寬的視野不會拉長槍身。",
+        "A largura própria da arma e das mãos, separada da visão: Original mantém a visão criada, assim uma visão mais ampla não estica a arma."
+    },
+    [PORT_L10N_SET_CENTER_CROSSHAIR] = {
+        "Center Crosshair", "クロスヘアを中央に", "Fadenkreuz zentrieren", "Centrer le réticule",
+        "Centrar el punto de mira", "Centrar el punto de mira", "Centra il mirino", "조준선 중앙 정렬", "準心置中", "Centralizar a mira"
+    },
+    [PORT_L10N_SET_CENTER_CROSSHAIR_ABOUT] = {
+        "Centered puts the reticle in the middle of the screen and aims the camera down the same line.",
+        "中央にすると照準が画面中央に表示され、カメラも同じ線上を向きます。",
+        "Zentriert setzt das Fadenkreuz in die Bildmitte und richtet die Kamera auf dieselbe Linie.",
+        "Centré place le réticule au milieu de l'écran et aligne la caméra sur la même ligne.",
+        "Centrado coloca el punto de mira en el centro de la pantalla y apunta la cámara en esa misma línea.",
+        "Centrado coloca el punto de mira en el centro de la pantalla y apunta la cámara en esa misma línea.",
+        "Centrato mette il mirino al centro dello schermo e punta la telecamera sulla stessa linea.",
+        "중앙에 놓으면 조준선이 화면 중앙에 표시되고 카메라도 같은 선을 향합니다.",
+        "置中會將準心放在畫面中央，並讓攝影機對準同一條線。",
+        "Centralizada coloca a mira no centro da tela e aponta a câmera na mesma linha."
+    },
+    [PORT_L10N_SET_CENTER_CROSSHAIR_LOWERED] = {
+        "Halo 3 (Lowered)", "Halo 3 (下段)", "Halo 3 (tiefer)", "Halo 3 (abaissé)",
+        "Halo 3 (bajo)", "Halo 3 (bajo)", "Halo 3 (in basso)", "Halo 3 (아래)", "Halo 3 (下移)", "Halo 3 (abaixado)"
+    },
+    [PORT_L10N_CENTERED] = {
+        "Centered", "中央", "Zentriert", "Centré",
+        "Centrado", "Centrado", "Centrato", "중앙", "置中", "Centralizado"
+    },
+    [PORT_L10N_SET_RETICLE_SCALE] = {
+        "Reticle Scale", "照準スケール", "Fadenkreuzgröße", "Taille du réticule",
+        "Tamaño del punto de mira", "Tamaño del punto de mira", "Dimensione mirino", "조준선 크기", "準心大小", "Tamanho da mira"
+    },
+    [PORT_L10N_SET_RETICLE_SCALE_ABOUT] = {
+        "Scales the crosshair in the middle of the screen: 50% to 200% (100% keeps the game's own size).",
+        "画面中央の照準の大きさを変更します: 50%〜200% (100%はゲーム本来の大きさ)。",
+        "Skaliert das Fadenkreuz in der Bildmitte: 50% bis 200% (100% behält die Größe des Spiels).",
+        "Redimensionne le réticule au milieu de l'écran: 50 % à 200 % (100 % garde la taille du jeu).",
+        "Escala el punto de mira en el centro de la pantalla: 50% a 200% (100% mantiene el tamaño del juego).",
+        "Escala el punto de mira en el centro de la pantalla: 50% a 200% (100% mantiene el tamaño del juego).",
+        "Ridimensiona il mirino al centro dello schermo: dal 50% al 200% (100% mantiene la dimensione del gioco).",
+        "화면 중앙의 조준선 크기를 조절합니다: 50%~200% (100%는 게임 본래의 크기).",
+        "縮放畫面中央的準心大小：50% 至 200%（100% 維持遊戲原本大小）。",
+        "Redimensiona a mira no centro da tela: 50% a 200% (100% mantém o tamanho do jogo)."
+    },
 
     // ---- Audio & Network settings ----
     [PORT_L10N_SET_MICROPHONE] = {

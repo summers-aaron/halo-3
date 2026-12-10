@@ -62,6 +62,17 @@ static port_setting_descriptor k_gameplay_rows[] = {
       { "0", "1" }, { "Off", "On" } },
     { PORT_SETTING_LANGUAGE, "Language", "Game text and multiplayer announcer language from this disc (defaults to English if unavailable).",
       { "auto", "en" }, { "Auto (System)", "English" } },
+    { PORT_SETTING_FOV, "Field of View", "The view's width: 80 to 120 degrees across at 16:9. Original is the game's own; wider screens widen it alike.",
+      { "0", "80", "85", "90", "95", "100", "105", "110", "115", "120" },
+      { "Original", "80", "85", "90", "95", "100", "105", "110", "115", "120" } },
+    { PORT_SETTING_VIEWMODEL_FOV, "Weapon Field of View", "The gun and hands' own width, apart from the view: Original keeps their authored view, so a wider view does not stretch the gun.",
+      { "0", "60", "70", "80", "90", "100", "110", "120" },
+      { "Original", "60", "70", "80", "90", "100", "110", "120" } },
+    { PORT_SETTING_CENTER_CROSSHAIR, "Center Crosshair", "Centered puts the reticle in the middle of the screen and aims the camera down the same line.",
+      { "0", "1" }, { "Halo 3 (Lowered)", "Centered" } },
+    { PORT_SETTING_RETICLE_SCALE, "Reticle Scale",
+      "Scales the crosshair in the middle of the screen: 50% to 200% (100% keeps the game's own size).",
+      { 0 }, { 0 } },
 };
 
 static const port_setting_descriptor k_audio_network_rows[] = {
@@ -388,6 +399,27 @@ static int decimal_setting_step(int setting, int step)
     return port_config_set(setting, text) > 0;
 }
 
+// The reticle's size a step up (`step` 1) or down (-1): ten percent at a time, within 50..200 (no wrap: a scale, not a
+// list). Returns whether it changed.
+static int percentage_setting_step(int step)
+{
+    unsigned int next = port_config_reticle_scale();
+    if (step > 0) {
+        next = next / 10u * 10u + 10u;
+        if (next > 200u)
+            next = 200u;
+    } else {
+        const unsigned int snapped = (next + 9u) / 10u * 10u;
+        next = snapped > 10u ? snapped - 10u : 0u;
+        if (next < 50u)
+            next = 50u;
+    }
+    char text[8];
+    text[0] = 0;
+    append_number(text, sizeof(text), next);
+    return port_config_set(PORT_SETTING_RETICLE_SCALE, text) > 0;
+}
+
 // Steps setting `setting` to the next (`step` 1) or previous (-1) of its row's values (one it has not: to the first,
 // or the last). The keyboard preset applies its bindings with it. Returns whether it changed.
 static int setting_step(const port_setting_descriptor *row, int step)
@@ -404,6 +436,8 @@ static int setting_step(const port_setting_descriptor *row, int step)
         return g_shader_pack_toggle ? g_shader_pack_toggle() : 0;
     if (is_decimal_setting(setting))
         return decimal_setting_step(setting, step);
+    if (setting == PORT_SETTING_RETICLE_SCALE)
+        return percentage_setting_step(step);
     char value[PORT_CONFIG_VALUE];
     port_config_value(setting, value, sizeof(value));
     const int count = setting_value_count(row), index = setting_index(row, value);
@@ -468,7 +502,11 @@ static void setting_item(const port_setting_descriptor *row, port_settings_row *
     char value[PORT_CONFIG_VALUE];
     port_config_value(row->setting, value, sizeof(value));
     const int index = setting_index(row, value);
-    if (is_decimal_setting(row->setting))
+    if (row->setting == PORT_SETTING_RETICLE_SCALE) {
+        item->detail[0] = 0;
+        append_number(item->detail, sizeof(item->detail), port_config_reticle_scale());
+        append(item->detail, sizeof(item->detail), "%");
+    } else if (is_decimal_setting(row->setting))
         decimal_setting_detail(row->setting, item->detail, sizeof(item->detail));
     else if (row->setting == PORT_SETTING_MIC_DEVICE)
         mic_setting_detail(value, item->detail, sizeof(item->detail));

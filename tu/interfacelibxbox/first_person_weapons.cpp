@@ -58,6 +58,9 @@ __declspec(thread) void *g_first_person_weapon_orientation_data;
 #include "cache/restricted_memory.h"
 #include "items/weapons.h"
 #include "math/random_math.h"
+#include "cutscene/cinematic_globals_types.h"
+#include "../../port/sdk/runtime/port_config.h"
+#include "game/game_state_accessors.h"
 #include "models/render_models.h"
 #include "motor/motor_system.h"
 #include "motor/weapon_actions.h"
@@ -474,12 +477,103 @@ static __forceinline const real_matrix4x3 *first_person_weapons_get_adjustment(l
         result = &weapon->camera_adjustment;
     return result;
 }
+// A centred reticle sits in the middle of the screen, but the
+// game's lowered aim point and the ready pose leave the weapon's sight line below it. Tilt the whole first-person
+// rig up about the eye and slide it down, by adjusting the one world camera matrix the weapon, hands and effects
+// are all drawn through, so the parts cannot come apart. The world view, reticle and HUD never see this transform.
+static bool first_person_weapons_center_crosshair_active()
+{
+    if (!port_config_center_crosshair())
+        return false;
+    game_globals_storage *globals = tls_game_globals();
+    return globals != 0 && game_in_progress(globals) && globals->options.game_mode != 3 &&
+        !(cinematic_globals != 0 && cinematic_globals->in_progress);
+}
+// Temporary tuning, read once before the first centred frame: HALO3_CENTER_TILT degrees, HALO3_CENTER_DROP of the
+// viewmodel's half height, HALO3_CENTER_YAW degrees inward. Baked as constants when the framing is dialled in.
+extern "C" char *getenv(const char *name); // the host C library's
+// atof and strtod are not in the port's import map (ms_libc_linux64.map), so a call to them lands in a generated
+// stub and faults the moment a value is present, i.e. only once one of these variables is set. Parse the plain
+// decimal here instead; these are small numbers like "0.16" or "-2.5".
+static float first_person_weapons_center_crosshair_tuning(const char *name, float fallback)
+{
+    const char *value = getenv(name);
+    if (!value || !*value)
+        return fallback;
+    bool negative = false;
+    if (*value == '-' || *value == '+')
+        negative = *value++ == '-';
+    float result = 0.0f;
+    float scale = 0.1f;
+    bool fractional = false;
+    for (; *value != 0; ++value) {
+        if (*value == '.' && !fractional) {
+            fractional = true;
+            continue;
+        }
+        if (*value < '0' || *value > '9')
+            break;
+        if (fractional) {
+            result += (float)(*value - '0') * scale;
+            scale *= 0.1f;
+        } else {
+            result = result * 10.0f + (float)(*value - '0');
+        }
+    }
+    return negative ? -result : result;
+}
+extern "C" void first_person_weapons_apply_center_crosshair(real_matrix4x3 *camera)
+{
+    if (!first_person_weapons_center_crosshair_active())
+        return;
+    static bool tuned = false;
+    static float tilt_degrees, drop_fraction, yaw_degrees;
+    if (!tuned)
+    {
+        tilt_degrees = first_person_weapons_center_crosshair_tuning("HALO3_CENTER_TILT", 3.3f);
+        drop_fraction = first_person_weapons_center_crosshair_tuning("HALO3_CENTER_DROP", 0.20f);
+        yaw_degrees = first_person_weapons_center_crosshair_tuning("HALO3_CENTER_YAW", 0.0f);
+        tuned = true;
+    }
+    const float degrees_to_radians = 0.017453292519943295f;
+    const float pitch = degrees_to_radians * tilt_degrees;
+    const float yaw = degrees_to_radians * yaw_degrees;
+    const float sine_pitch = sinf(pitch), cosine_pitch = cosf(pitch);
+    const float sine_yaw = sinf(yaw), cosine_yaw = cosf(yaw);
+    // The slide is a fraction of the weapon view's half height: 0.88 of the world view, 70 degrees horizontal at
+    // 16:9, at the viewmodel's reference depth. A fixed distance keeps it rigid when either field of view changes.
+    const float viewmodel_half_height = 0.35f * tanf(0.5f * 0.88f * 0.7500330f);
+    const float drop = drop_fraction * viewmodel_half_height;
+    const real_vector3d forward = camera->forward;
+    const real_vector3d left = camera->left;
+    const real_vector3d up = camera->up;
+    // Yaw first (the weapon sits right of centre, so a positive yaw turns inward), then pitch up about the new
+    // left axis: forward moves toward up and up toward backward.
+    real_vector3d yawed_forward;
+    yawed_forward.i = cosine_yaw * forward.i + sine_yaw * left.i;
+    yawed_forward.j = cosine_yaw * forward.j + sine_yaw * left.j;
+    yawed_forward.k = cosine_yaw * forward.k + sine_yaw * left.k;
+    camera->left.i = cosine_yaw * left.i - sine_yaw * forward.i;
+    camera->left.j = cosine_yaw * left.j - sine_yaw * forward.j;
+    camera->left.k = cosine_yaw * left.k - sine_yaw * forward.k;
+    camera->forward.i = cosine_pitch * yawed_forward.i + sine_pitch * up.i;
+    camera->forward.j = cosine_pitch * yawed_forward.j + sine_pitch * up.j;
+    camera->forward.k = cosine_pitch * yawed_forward.k + sine_pitch * up.k;
+    camera->up.i = cosine_pitch * up.i - sine_pitch * yawed_forward.i;
+    camera->up.j = cosine_pitch * up.j - sine_pitch * yawed_forward.j;
+    camera->up.k = cosine_pitch * up.k - sine_pitch * yawed_forward.k;
+    camera->position.x -= drop * up.i;
+    camera->position.y -= drop * up.j;
+    camera->position.z -= drop * up.k;
+}
 void first_person_weapons_update_camera_estimate(long user_index)
 {
     fpw_first_person *first_person = fpw_first_person_get(user_index);
     const s_observer_result *camera = observer_try_and_get_camera(user_index);
     if (camera) {
         matrix4x3_from_point_and_vectors(&first_person->camera_matrix, &camera->position, &camera->forward, &camera->up);
+        // Before the adjustment product: the tilt is about the eye, which this camera still sits at.
+        first_person_weapons_apply_center_crosshair(&first_person->camera_matrix);
         const real_matrix4x3 *adjustment = first_person_weapons_get_adjustment(user_index);
         if (adjustment)
             matrix4x3_compute_product(&first_person->camera_matrix, adjustment, &first_person->camera_matrix);

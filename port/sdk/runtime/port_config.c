@@ -60,6 +60,8 @@ static const char *const k_antialiasings[] = { "off", "fxaa", "smaa", 0 };
 static const char *const k_shadow_resolutions[] = { "512", "1024", "2048", 0 };
 static const char *const k_languages[] = { "auto", "en", "ja", "de", "fr", "es", "es-mx", "it", "ko", "zh-tw", "zh-cn", "pt", "pl", 0 };
 static const char *const k_kbm_presets[] = { "modern", "classic", 0 }; // port_kbm_preset's order
+static const char *const k_fovs[] = { "0", "80", "85", "90", "95", "100", "105", "110", "115", "120", 0 };
+static const char *const k_viewmodel_fovs[] = { "0", "60", "70", "80", "90", "100", "110", "120", 0 };
 
 typedef struct {
     int section;
@@ -107,6 +109,14 @@ static const config_setting k_settings[PORT_SETTING_COUNT] = {
       "split-screen HUD margins: 0 (retail TV overscan) or 1 (symmetric margins in each player's view)" },
     { k_section_display, "language", "HALO3_LANGUAGE", k_kind_choice, 1, 0, 0, k_languages, "auto",
       "UI, subtitle and announcer language: auto (system locale, fallback English), en, fr, de, es, es-mx, it, pt, ja, ko, zh-tw" },
+    { k_section_display, "fov", "HALO3_FOV", k_kind_choice, 1, 0, 0, k_fovs, "0",
+      "the view's field of view: 0 (the game's own) or 80 to 120, horizontal degrees at 16:9" },
+    { k_section_display, "viewmodel_fov", "HALO3_VIEWMODEL_FOV", k_kind_choice, 1, 0, 0, k_viewmodel_fovs, "0",
+      "the weapon and hands' field of view: 0 (the weapon's own) or 60 to 120, horizontal degrees at 16:9" },
+    { k_section_display, "center_crosshair", "HALO3_CENTER_CROSSHAIR", k_kind_flag, 1, 0, 0, 0, "0",
+      "the reticle: 0 (lowered, as the game draws it) or 1 (centred in the screen)" },
+    { k_section_display, "reticle_scale", "HALO3_RETICLE_SCALE", k_kind_number, 1, 50, 200, 0, "100",
+      "the crosshair in the middle of the screen: 50 to 200 percent (100 is the game's own size)" },
     { k_section_audio, "backend", "HALO3_AUDIO_BACKEND", k_kind_text, 0, 0, 0, 0, "auto",
       "auto (the system's sound), null (no sound), pulse, alsa or pipe (Linux), wasapi or winmm (Windows)" },
     { k_section_audio, "microphone", "HALO3_MIC_DEVICE", k_kind_text, 1, 0, 0, 0, "off",
@@ -169,7 +179,10 @@ static int exported(int setting)
            setting != PORT_SETTING_ANTIALIASING && setting != PORT_SETTING_SHADOW_RES &&
            setting != PORT_SETTING_SPLITSCREEN_QUALITY &&
            setting != PORT_SETTING_SPLITSCREEN_SYMMETRIC_HUD && setting != PORT_SETTING_LANGUAGE &&
-           setting != PORT_SETTING_MIC_DEVICE && setting != PORT_SETTING_COOP_4P;
+           setting != PORT_SETTING_MIC_DEVICE && setting != PORT_SETTING_COOP_4P &&
+           setting != PORT_SETTING_FOV && setting != PORT_SETTING_VIEWMODEL_FOV &&
+           setting != PORT_SETTING_CENTER_CROSSHAIR && setting != PORT_SETTING_RETICLE_SCALE;
+
 }
 
 static const char k_file_comment[] =
@@ -219,6 +232,10 @@ static struct {
     unsigned int shadow_resolution;
     int splitscreen_full_quality;
     int splitscreen_symmetric_hud;
+    unsigned int fov;
+    unsigned int viewmodel_fov;
+    int center_crosshair;
+    unsigned int reticle_scale;
     int coop_4p;
     int raw_mouse;
     int invert_mouse_y;
@@ -320,6 +337,27 @@ static void number_text(unsigned long n, char *out)
     for (int i = 0; i < count; i++)
         out[i] = digits[count - 1 - i];
     out[count] = 0;
+}
+
+// The field of view as port_config_fov gives it: 0 (the game's own) or 80..120.
+static unsigned int fov_value(const char *text)
+{
+    unsigned long n;
+    return number_of(text, length_of(text), &n) && (n == 0 || (n >= 80 && n <= 120)) ? (unsigned int)n : 0;
+}
+
+// The weapon's field of view as port_config_viewmodel_fov gives it: 0 (the weapon's own) or 60..120.
+static unsigned int viewmodel_fov_value(const char *text)
+{
+    unsigned long n;
+    return number_of(text, length_of(text), &n) && (n == 0 || (n >= 60 && n <= 120)) ? (unsigned int)n : 0;
+}
+
+// The reticle's size as port_config_reticle_scale gives it: 50..200 percent (100 when it is not one).
+static unsigned int reticle_scale_value(const char *text)
+{
+    unsigned long n;
+    return number_of(text, length_of(text), &n) && n >= 50 && n <= 200 ? (unsigned int)n : 100;
 }
 
 // A decimal ("1", "2.5", ".75", "1.25"), all of `text`, in hundredths (a third decimal rounds). Returns 0 when it is
@@ -1276,6 +1314,15 @@ void port_config_init(void)
         v = g_config.locked[PORT_SETTING_SPLITSCREEN_SYMMETRIC_HUD] ? g_config.launch[PORT_SETTING_SPLITSCREEN_SYMMETRIC_HUD] : g_config.value[PORT_SETTING_SPLITSCREEN_SYMMETRIC_HUD];
         on = flag_of(v, length_of(v));
         __atomic_store_n(&g_config_cache.splitscreen_symmetric_hud, on >= 0 ? on : 1, __ATOMIC_RELAXED);
+        v = g_config.locked[PORT_SETTING_FOV] ? g_config.launch[PORT_SETTING_FOV] : g_config.value[PORT_SETTING_FOV];
+        __atomic_store_n(&g_config_cache.fov, fov_value(v), __ATOMIC_RELAXED);
+        v = g_config.locked[PORT_SETTING_VIEWMODEL_FOV] ? g_config.launch[PORT_SETTING_VIEWMODEL_FOV] : g_config.value[PORT_SETTING_VIEWMODEL_FOV];
+        __atomic_store_n(&g_config_cache.viewmodel_fov, viewmodel_fov_value(v), __ATOMIC_RELAXED);
+        v = g_config.locked[PORT_SETTING_CENTER_CROSSHAIR] ? g_config.launch[PORT_SETTING_CENTER_CROSSHAIR] : g_config.value[PORT_SETTING_CENTER_CROSSHAIR];
+        on = flag_of(v, length_of(v));
+        __atomic_store_n(&g_config_cache.center_crosshair, on >= 0 ? on : 0, __ATOMIC_RELAXED);
+        v = g_config.locked[PORT_SETTING_RETICLE_SCALE] ? g_config.launch[PORT_SETTING_RETICLE_SCALE] : g_config.value[PORT_SETTING_RETICLE_SCALE];
+        __atomic_store_n(&g_config_cache.reticle_scale, reticle_scale_value(v), __ATOMIC_RELAXED);
         v = g_config.locked[PORT_SETTING_COOP_4P] ? g_config.launch[PORT_SETTING_COOP_4P] : g_config.value[PORT_SETTING_COOP_4P];
         on = flag_of(v, length_of(v));
         __atomic_store_n(&g_config_cache.coop_4p, on >= 0 ? on : 1, __ATOMIC_RELAXED);
@@ -1427,6 +1474,19 @@ int port_config_set(int setting, const char *value)
             case PORT_SETTING_SPLITSCREEN_SYMMETRIC_HUD:
                 on = flag_of(v, length_of(v));
                 __atomic_store_n(&g_config_cache.splitscreen_symmetric_hud, on >= 0 ? on : 1, __ATOMIC_RELAXED);
+                break;
+            case PORT_SETTING_FOV:
+                __atomic_store_n(&g_config_cache.fov, fov_value(v), __ATOMIC_RELAXED);
+                break;
+            case PORT_SETTING_VIEWMODEL_FOV:
+                __atomic_store_n(&g_config_cache.viewmodel_fov, viewmodel_fov_value(v), __ATOMIC_RELAXED);
+                break;
+            case PORT_SETTING_CENTER_CROSSHAIR:
+                on = flag_of(v, length_of(v));
+                __atomic_store_n(&g_config_cache.center_crosshair, on >= 0 ? on : 0, __ATOMIC_RELAXED);
+                break;
+            case PORT_SETTING_RETICLE_SCALE:
+                __atomic_store_n(&g_config_cache.reticle_scale, reticle_scale_value(v), __ATOMIC_RELAXED);
                 break;
             case PORT_SETTING_COOP_4P:
                 on = flag_of(v, length_of(v));
@@ -1695,6 +1755,46 @@ PORT_MS_ABI unsigned int port_config_language(char *out, unsigned int capacity)
     if (out != 0 && capacity > 0)
         copy_string(out, capacity, value);
     return length_of(value);
+}
+
+PORT_MS_ABI unsigned int port_config_fov(void)
+{
+    if (__builtin_expect(__atomic_load_n(&g_config.initialized, __ATOMIC_ACQUIRE), 1))
+        return __atomic_load_n(&g_config_cache.fov, __ATOMIC_RELAXED);
+    char value[PORT_CONFIG_VALUE];
+    config_lock();
+    current(PORT_SETTING_FOV, value);
+    config_unlock();
+    return fov_value(value);
+}
+
+PORT_MS_ABI unsigned int port_config_viewmodel_fov(void)
+{
+    if (__builtin_expect(__atomic_load_n(&g_config.initialized, __ATOMIC_ACQUIRE), 1))
+        return __atomic_load_n(&g_config_cache.viewmodel_fov, __ATOMIC_RELAXED);
+    char value[PORT_CONFIG_VALUE];
+    config_lock();
+    current(PORT_SETTING_VIEWMODEL_FOV, value);
+    config_unlock();
+    return viewmodel_fov_value(value);
+}
+
+PORT_MS_ABI int port_config_center_crosshair(void)
+{
+    if (__builtin_expect(__atomic_load_n(&g_config.initialized, __ATOMIC_ACQUIRE), 1))
+        return __atomic_load_n(&g_config_cache.center_crosshair, __ATOMIC_RELAXED);
+    return flag_now(PORT_SETTING_CENTER_CROSSHAIR, 0);
+}
+
+PORT_MS_ABI unsigned int port_config_reticle_scale(void)
+{
+    if (__builtin_expect(__atomic_load_n(&g_config.initialized, __ATOMIC_ACQUIRE), 1))
+        return __atomic_load_n(&g_config_cache.reticle_scale, __ATOMIC_RELAXED);
+    char value[PORT_CONFIG_VALUE];
+    config_lock();
+    current(PORT_SETTING_RETICLE_SCALE, value);
+    config_unlock();
+    return reticle_scale_value(value);
 }
 
 PORT_MS_ABI unsigned int port_config_mic_device(char *out, unsigned int capacity)

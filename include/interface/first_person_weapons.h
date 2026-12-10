@@ -16,6 +16,9 @@ long first_person_weapon_find_user_index_from_weapon(long weapon_index);
 long first_person_weapon_get_weapon_slot(long user_index, long weapon_index);
 long first_person_weapon_state_from_message(short unit_message);
 void first_person_weapons_update_camera_estimate(long user_index);
+// tilts and lowers the first-person world camera so the weapon
+// aims at the centred reticle. No-op unless Centre Crosshair is on during gameplay.
+extern "C" void first_person_weapons_apply_center_crosshair(real_matrix4x3 *camera);
 void first_person_weapon_build_model(long object_index, long render_model_index, unsigned long flags, const real_matrix4x3 *transform, long node_count,
     const real_matrix4x3 *nodes, long *node_map, render_first_person_model *model);
 short first_person_weapon_get_markers_by_string_id(long weapon_index, long marker_name, struct object_marker * markers, short maximum_count);
