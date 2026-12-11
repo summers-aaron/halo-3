@@ -47,10 +47,11 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #define IDC_BTN_VERSION   1010
 #define IDC_BTN_LANG      1011
 #define IDM_PROF_BASE     2000
-#define IDM_VER_LATEST    2200
-#define IDM_VER_BASE      2201
-#define IDM_LANG_BASE     2300
-#define VERSION_LIST_MAX  20
+#define IDM_VER_LATEST     2200
+#define IDM_VER_PRERELEASE 2201
+#define IDM_VER_BASE       2202
+#define IDM_LANG_BASE      2300
+#define VERSION_LIST_MAX   20
 
 #define WM_APP_PROGRESS (WM_APP + 1)
 #define WM_APP_DONE     (WM_APP + 2)
@@ -93,6 +94,7 @@ typedef struct {
     int     force_setup;
     int     headless;
     int     do_update; // 0 = auto, 1 = force, -1 = no
+    int     include_prereleases;
     int     jobs;
 } LauncherConfig;
 
@@ -131,6 +133,7 @@ typedef struct {
 
     int      can_switch_version;
     wchar_t  ver_tags[VERSION_LIST_MAX][64];
+    int      ver_is_pre[VERSION_LIST_MAX];
     int      ver_count;
     int      ver_loading;
     int      ver_done;
@@ -914,6 +917,7 @@ static void print_help(void) {
         "  --frame-stats N         Print frame timing stats every N frames\r\n"
 #endif
         "  --update / --no-update  Force or skip automatic update check\r\n"
+        "  --prerelease            Include pre-releases when checking for updates\r\n"
         "  --version               Print bundled version and exit\r\n";
     write_console_or_stdout(help);
 }
@@ -1733,7 +1737,9 @@ static void update_button_states(void) {
                   NULL, TRUE, idle && g_cfg.profile_count > 1);
     int right_of_lang = 776;
     if (g_ui.btn_version) {
-        int vw = g_ui.ver_pinned[0] ? 164 : 112;
+        int vw = measure_small_logical_w(g_ui.version_tag) + 34;
+        if (vw < 112) vw = 112;
+        if (vw > 230) vw = 230;
         place_control(g_ui.btn_version, (UiRect){776 - vw, 32, vw, 28},
                       g_ui.version_tag, g_ui.can_switch_version, idle);
         if (g_ui.can_switch_version) right_of_lang = 776 - vw - 10;
@@ -2225,13 +2231,20 @@ static void save_pinned_version_win(const wchar_t *tag) {
     g_ui.ver_pinned[63] = 0;
 }
 
+static int version_is_prerelease_channel_w(void) {
+    return _wcsicmp(g_ui.ver_pinned, L"prerelease") == 0 || _wcsicmp(g_ui.ver_pinned, L"pre") == 0;
+}
+
 static void format_version_label_win(void) {
     char raw_version[512] = "", tag[560];
     WideCharToMultiByte(CP_UTF8, 0, g_cfg.local_version, -1, raw_version, sizeof(raw_version), NULL, NULL);
     version_tag(tag, sizeof(tag), raw_version);
     wchar_t base[160] = {0};
     MultiByteToWideChar(CP_UTF8, 0, tag, -1, base, 159);
-    if (g_ui.can_switch_version && g_ui.ver_pinned[0]) {
+    if (g_ui.can_switch_version && version_is_prerelease_channel_w()) {
+        _snwprintf(g_ui.version_tag, 191, L"%ls (Pre-release)", base);
+        g_ui.version_tag[191] = 0;
+    } else if (g_ui.can_switch_version && g_ui.ver_pinned[0]) {
         _snwprintf(g_ui.version_tag, 191, L"%ls (Pinned)", base);
         g_ui.version_tag[191] = 0;
     } else {
@@ -2246,6 +2259,7 @@ static DWORD WINAPI version_list_worker_win(LPVOID unused) {
     join_path(ps1, PATH_CAP, g_cfg.bin_dir, L"update.ps1");
     UINT system_len = GetSystemDirectoryW(system_dir, PATH_CAP);
     wchar_t tags[VERSION_LIST_MAX][64];
+    int is_pre[VERSION_LIST_MAX] = {0};
     int count = 0;
     if (file_exists(ps1) && system_len && system_len < PATH_CAP &&
         join_path(powershell, PATH_CAP, system_dir, L"WindowsPowerShell\\v1.0\\powershell.exe")) {
@@ -2287,9 +2301,18 @@ static DWORD WINAPI version_list_worker_win(LPVOID unused) {
                         size_t len = strlen(p);
                         while (len > 0 && (p[len - 1] == '\r' || p[len - 1] == ' ' || p[len - 1] == '\t')) p[--len] = 0;
                         if (p[0]) {
-                            MultiByteToWideChar(CP_UTF8, 0, p, -1, tags[count], 63);
-                            tags[count][63] = 0;
-                            count++;
+                            int pre = 0;
+                            char *tab = strchr(p, '\t');
+                            if (tab) {
+                                *tab = 0;
+                                if (strcmp(tab + 1, "pre") == 0) pre = 1;
+                            }
+                            if (p[0]) {
+                                MultiByteToWideChar(CP_UTF8, 0, p, -1, tags[count], 63);
+                                tags[count][63] = 0;
+                                is_pre[count] = pre;
+                                count++;
+                            }
                         }
                         if (!nl) break;
                         p = nl + 1;
@@ -2304,6 +2327,7 @@ static DWORD WINAPI version_list_worker_win(LPVOID unused) {
     for (int i = 0; i < count; ++i) {
         wcsncpy(g_ui.ver_tags[i], tags[i], 63);
         g_ui.ver_tags[i][63] = 0;
+        g_ui.ver_is_pre[i] = is_pre[i];
     }
     g_ui.ver_loading = 0;
     g_ui.ver_done = 1;
@@ -2320,7 +2344,12 @@ static DWORD WINAPI version_switch_worker_win(LPVOID unused) {
     LeaveCriticalSection(&g_ui.lock);
 
     wchar_t stage[128];
-    _snwprintf(stage, 127, L"Switching to %ls...", target[0] ? target : L"latest");
+    if (_wcsicmp(target, L"prerelease") == 0 || _wcsicmp(target, L"pre") == 0)
+        _snwprintf(stage, 127, L"Switching to latest pre-release...");
+    else if (!target[0] || _wcsicmp(target, L"latest") == 0)
+        _snwprintf(stage, 127, L"Switching to latest stable...");
+    else
+        _snwprintf(stage, 127, L"Switching to %ls...", target);
     stage[127] = 0;
     ui_set_status(35, 0, stage, L"Downloading release and verifying SHA-256 checksum...");
 
@@ -2393,26 +2422,38 @@ static void show_version_menu(HWND hwnd) {
     if (!g_ui.can_switch_version) return;
     HMENU menu = CreatePopupMenu();
     if (!menu) return;
+    int pre_channel = version_is_prerelease_channel_w();
     UINT latest_flags = MF_STRING | (g_ui.ver_pinned[0] == 0 ? MF_CHECKED : 0);
-    AppendMenuW(menu, latest_flags, (UINT_PTR)IDM_VER_LATEST, L"Latest (Auto-Update)");
+    AppendMenuW(menu, latest_flags, (UINT_PTR)IDM_VER_LATEST, L"Latest (Stable)");
+    UINT pre_flags = MF_STRING | (pre_channel ? MF_CHECKED : 0);
+    AppendMenuW(menu, pre_flags, (UINT_PTR)IDM_VER_PRERELEASE, L"Latest (Pre-release)");
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     EnterCriticalSection(&g_ui.lock);
     int vcount = g_ui.ver_count;
     int vloading = g_ui.ver_loading;
     wchar_t vtags[VERSION_LIST_MAX][64];
-    for (int i = 0; i < vcount; ++i) wcsncpy(vtags[i], g_ui.ver_tags[i], 64);
+    int vpre[VERSION_LIST_MAX];
+    for (int i = 0; i < vcount; ++i) {
+        wcsncpy(vtags[i], g_ui.ver_tags[i], 64);
+        vpre[i] = g_ui.ver_is_pre[i];
+    }
     LeaveCriticalSection(&g_ui.lock);
     if (vcount == 0) {
         AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, vloading ? L"Fetching versions..." : L"No releases available");
     } else {
         for (int i = 0; i < vcount; ++i) {
             wchar_t label_buf[96];
-            if (version_eq_w(vtags[i], g_cfg.local_version))
+            int is_cur = version_eq_w(vtags[i], g_cfg.local_version);
+            if (vpre[i] && is_cur)
+                _snwprintf(label_buf, 95, L"%ls (pre, current)", vtags[i]);
+            else if (vpre[i])
+                _snwprintf(label_buf, 95, L"%ls (pre)", vtags[i]);
+            else if (is_cur)
                 _snwprintf(label_buf, 95, L"%ls (current)", vtags[i]);
             else
                 _snwprintf(label_buf, 95, L"%ls", vtags[i]);
             label_buf[95] = 0;
-            UINT flags = MF_STRING | (g_ui.ver_pinned[0] && version_eq_w(vtags[i], g_ui.ver_pinned) ? MF_CHECKED : 0);
+            UINT flags = MF_STRING | (g_ui.ver_pinned[0] && !pre_channel && version_eq_w(vtags[i], g_ui.ver_pinned) ? MF_CHECKED : 0);
             AppendMenuW(menu, flags, (UINT_PTR)(IDM_VER_BASE + i), label_buf);
         }
     }
@@ -2657,9 +2698,23 @@ static LRESULT CALLBACK setup_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
             format_version_label_win();
             update_button_states();
             EnterCriticalSection(&g_ui.lock);
-            int has_newer = g_ui.ver_count > 0 && !version_eq_w(g_ui.ver_tags[0], g_cfg.local_version);
+            int target_idx = -1;
+            for (int i = 0; i < g_ui.ver_count; ++i) {
+                if (!g_ui.ver_is_pre[i]) { target_idx = i; break; }
+            }
+            int need_switch = target_idx >= 0 && !version_eq_w(g_ui.ver_tags[target_idx], g_cfg.local_version);
             LeaveCriticalSection(&g_ui.lock);
-            if (has_newer) start_version_switch_win(L"latest");
+            if (need_switch) start_version_switch_win(L"latest");
+            return 0;
+        }
+        if (id == IDM_VER_PRERELEASE) {
+            save_pinned_version_win(L"prerelease");
+            format_version_label_win();
+            update_button_states();
+            EnterCriticalSection(&g_ui.lock);
+            int need_switch = g_ui.ver_count > 0 && !version_eq_w(g_ui.ver_tags[0], g_cfg.local_version);
+            LeaveCriticalSection(&g_ui.lock);
+            if (need_switch) start_version_switch_win(L"prerelease");
             return 0;
         }
         if (id >= IDM_VER_BASE && id < IDM_VER_BASE + VERSION_LIST_MAX) {
@@ -3025,11 +3080,26 @@ static void maybe_auto_update(void) {
     join_path(pin_path, PATH_CAP, g_cfg.data_dir, L"pinned_version.txt");
 
     wchar_t cmd[CMD_CAP];
-    const wchar_t *argv[] = {
-        powershell, L"-NoProfile", L"-NonInteractive", L"-WindowStyle", L"Hidden", L"-ExecutionPolicy",
-        L"Bypass", L"-File", ps1, L"-InstallDir", g_cfg.here_dir, L"-CurrentVersion",
-        g_cfg.local_version, L"-PinnedVersionFile", pin_path, g_cfg.do_update > 0 ? L"-Force" : NULL, NULL
-    };
+    const wchar_t *argv[20];
+    int narg = 0;
+    argv[narg++] = powershell;
+    argv[narg++] = L"-NoProfile";
+    argv[narg++] = L"-NonInteractive";
+    argv[narg++] = L"-WindowStyle";
+    argv[narg++] = L"Hidden";
+    argv[narg++] = L"-ExecutionPolicy";
+    argv[narg++] = L"Bypass";
+    argv[narg++] = L"-File";
+    argv[narg++] = ps1;
+    argv[narg++] = L"-InstallDir";
+    argv[narg++] = g_cfg.here_dir;
+    argv[narg++] = L"-CurrentVersion";
+    argv[narg++] = g_cfg.local_version;
+    argv[narg++] = L"-PinnedVersionFile";
+    argv[narg++] = pin_path;
+    if (g_cfg.include_prereleases) argv[narg++] = L"-IncludePrereleases";
+    if (g_cfg.do_update > 0) argv[narg++] = L"-Force";
+    argv[narg] = NULL;
     if (!build_command_line(cmd, CMD_CAP, argv)) return;
 
     STARTUPINFOW si;
@@ -3343,6 +3413,7 @@ static int parse_args(int argc, wchar_t **argv) {
         } else if (_wcsicmp(a, L"--rebuild-shaders") == 0) { g_cfg.original_shaders = 1; g_cfg.original_shaders_from_cli = 1; g_cfg.rebuild_shaders = 1;
         } else if (_wcsicmp(a, L"--update") == 0) { g_cfg.do_update = 1;
         } else if (_wcsicmp(a, L"--no-update") == 0) { g_cfg.do_update = -1;
+        } else if (_wcsicmp(a, L"--prerelease") == 0) { g_cfg.include_prereleases = 1;
         } else if ((_wcsicmp(a, L"-j") == 0 || _wcsicmp(a, L"--jobs") == 0) && v) {
             int j = _wtoi(v);
             if (j > 0) g_cfg.jobs = j;

@@ -466,6 +466,12 @@ public final class Halo3LauncherActivity extends Activity implements LauncherMod
             auto.setChecked(model.updates.prefs.getBoolean("auto", false));
             form.addView(auto);
             label(form, "Long-press the app icon for Setup & Updates.", 14, MUTED);
+            Switch prereleases = new Switch(this);
+            prereleases.setText("Include pre-releases");
+            prereleases.setMinHeight(dp(56));
+            prereleases.setChecked(model.updates.includePrereleases());
+            form.addView(prereleases);
+            label(form, "Opt in to preview and beta releases when checking for updates.", 14, MUTED);
             Button importPack = action(form, "Import shader pack", false, () -> pick(LauncherModel.PACK));
             TextView sourceLabel = label(form, "Release feed URL", 14, CYAN);
             sourceLabel.setPadding(0, dp(16), 0, 0);
@@ -505,8 +511,13 @@ public final class Halo3LauncherActivity extends Activity implements LauncherMod
                         }
                     }
                     if (edited) ini.save();
-                    boolean newFeed = !feed.equals(model.updates.endpoint());
-                    model.updates.prefs.edit().putBoolean("auto", auto.isChecked()).putString("endpoint", feed).apply();
+                    boolean newFeed = !feed.equals(model.updates.endpoint()) ||
+                            prereleases.isChecked() != model.updates.includePrereleases();
+                    model.updates.prefs.edit()
+                            .putBoolean("auto", auto.isChecked())
+                            .putBoolean("prereleases", prereleases.isChecked())
+                            .putString("endpoint", feed)
+                            .apply();
                     if (newFeed) model.feedChanged();
                     dialog.dismiss();
                     changed(false);

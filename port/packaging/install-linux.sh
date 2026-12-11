@@ -3,7 +3,7 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: install-linux.sh [--version TAG | --from-file PATH | --uninstall]"
+    echo "Usage: install-linux.sh [--prerelease | --version TAG | --from-file PATH | --uninstall]"
 }
 
 die() { echo "Halo 3: $*" >&2; exit 1; }
@@ -117,13 +117,32 @@ verify_checksum() {
 }
 
 fetch_release() {
-    local tag=$1 releases=https://github.com/summers-aaron/halo-3/releases
+    local tag=$1 include_pre=${2:-0} releases=https://github.com/summers-aaron/halo-3/releases
     local curl=(curl -q -sSL --retry 2 --connect-timeout 10 --globoff --proto '=https' --proto-redir '=https')
     local latest name=Halo3-x86_64.AppImage base sums status
     if [[ -z $tag ]]; then
-        latest=$("${curl[@]}" -fI -o /dev/null -w '%{url_effective}' "$releases/latest")
-        [[ $latest == "$releases/tag/"* ]] || die "Could not find the latest Halo 3 release."
-        tag=${latest#"$releases/tag/"}
+        if [[ $include_pre == 1 ]]; then
+            local api_url="${HALO3_UPDATE_API_BASE:-https://api.github.com/repos/summers-aaron/halo-3}/releases?per_page=20"
+            local json
+            json=$("${curl[@]}" --max-filesize 2097152 -H 'User-Agent: halo3-pc-updater' \
+                -H 'Accept: application/vnd.github+json' "$api_url") \
+                || die "Could not fetch Halo 3 releases."
+            tag=$(python3 -c '
+import json, sys
+for rel in json.load(sys.stdin):
+    if not isinstance(rel, dict) or rel.get("draft"):
+        continue
+    names = {a.get("name", "") for a in rel.get("assets", [])}
+    if "Halo3-x86_64.AppImage" in names:
+        print(rel.get("tag_name", ""))
+        break
+' <<< "$json")
+            [[ -n $tag ]] || die "Could not find a Halo 3 release or pre-release."
+        else
+            latest=$("${curl[@]}" -fI -o /dev/null -w '%{url_effective}' "$releases/latest")
+            [[ $latest == "$releases/tag/"* ]] || die "Could not find the latest Halo 3 release."
+            tag=${latest#"$releases/tag/"}
+        fi
     fi
     base="$releases/download/$tag"
     echo "Downloading $name ($tag)..."
@@ -140,7 +159,7 @@ fetch_release() {
 }
 
 install_image() {
-    local source=$1 tag=$2 dest existing_install=false
+    local source=$1 tag=$2 include_pre=${3:-0} dest existing_install=false
     if [[ -n $source ]]; then
         [[ -f $source && -s $source && -r $source ]] || die "Cannot read AppImage at $source."
     fi
@@ -179,7 +198,7 @@ install_image() {
             verify_checksum "$source.sha256" "${source##*/}" "${source##*/}.sha256"
         fi
     else
-        fetch_release "$tag"
+        fetch_release "$tag" "$include_pre"
     fi
     [[ -s $new_image ]] || die "The AppImage is empty."
     if [[ $existing_install == false && -e $image ]]; then
@@ -213,10 +232,11 @@ uninstall() {
 }
 
 main() {
-    local source='' tag='' mode=install
+    local source='' tag='' mode=install include_pre=0
     case "${1:-}" in
         -h|--help) usage; return ;;
         --uninstall|--status) mode=${1#--}; shift ;;
+        --prerelease) include_pre=1; shift ;;
         --version|--from-file)
             [[ $# -eq 2 && -n $2 ]] || { usage >&2; exit 2; }
             if [[ $1 == --version ]]; then tag=$2; else source=$2; fi
@@ -248,7 +268,7 @@ main() {
         new_image= sum_file= new_icon= new_wrapper= new_desktop=
         trap 'rm -f -- "$new_image" "$sum_file" "$new_icon" "$new_wrapper" "$new_desktop"' EXIT
         trap 'exit 1' HUP INT TERM
-        install_image "$source" "$tag"
+        install_image "$source" "$tag" "$include_pre"
     fi
 }
 

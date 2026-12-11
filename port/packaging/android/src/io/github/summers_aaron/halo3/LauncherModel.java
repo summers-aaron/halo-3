@@ -393,9 +393,10 @@ final class LauncherModel {
         int revision = feedRevision;
         network.execute(() -> {
             try {
-                Release release = new Release(Release.text(Release.url(updates.endpoint())));
+                boolean includePre = updates.includePrereleases();
+                Release release = new Release(Release.text(Release.url(updates.endpoint())), includePre);
                 String sums = release.sums == null ? null : Release.text(release.sums.url);
-                boolean newer = release.apk != null && Release.newer(release.tag, updates.version);
+                boolean newer = release.apk != null && Release.newer(release.tag, updates.version, includePre);
                 String apkStatus = "No newer Android release";
                 String apkManifest = sums;
                 if (newer) {
@@ -403,7 +404,7 @@ final class LauncherModel {
                         if (apkManifest == null && release.apkSum != null && release.apk.name.equals(Release.ARM64_APK))
                             apkManifest = Release.text(release.apkSum.url);
                         release.apk.checksum(apkManifest);
-                        apkStatus = "Version " + release.tag + " is available";
+                        apkStatus = (release.prerelease ? "Pre-release " : "Version ") + release.tag + " is available";
                     } catch (IOException e) {
                         newer = false;
                         apkStatus = error(e);
@@ -428,7 +429,7 @@ final class LauncherModel {
                     if (data) {
                         try { updates.defaultPack(root); }
                         catch (IOException e) { message = error(e); }
-                        if (release.apk == null || !Release.newer(release.tag, updates.version)) updateStatus = "Game data updated";
+                        if (release.apk == null || !Release.newer(release.tag, updates.version, includePre)) updateStatus = "Game data updated";
                     }
                     changed(false);
                 });

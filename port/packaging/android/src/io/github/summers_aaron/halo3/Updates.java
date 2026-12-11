@@ -29,6 +29,7 @@ final class Updates {
         }
     }
     String endpoint() throws IOException { return prefs.getString("endpoint", assetLine("update-url.txt")); }
+    boolean includePrereleases() { return prefs.getBoolean("prereleases", false); }
 
     void bundle(File root, DiscImport.Progress progress) throws IOException {
         bundlePack(root, DiscImport.PERFORMANCE, "performance.sha256", "bundle", progress);
@@ -157,7 +158,7 @@ final class Updates {
         File pack = new File(root, name);
         if (DiscImport.validPack(pack)) {
             if (sha.equals(prefs.getString(bundleKey, "")) ||
-                    Release.newer(prefs.getString("hot-tag." + name, ""), version)) return;
+                    Release.newer(prefs.getString("hot-tag." + name, ""), version, true)) return;
         }
         try (android.content.res.AssetFileDescriptor fd = app.getAssets().openFd(name);
              InputStream in = fd.createInputStream()) {
@@ -189,7 +190,7 @@ final class Updates {
             File file = new File(root, asset.name);
             String expected = asset.checksum(sums);
             String previous = prefs.getString("hot-tag." + asset.name, "");
-            if (file.isFile() && Release.newer(previous, release.tag)) continue;
+            if (file.isFile() && Release.newer(previous, release.tag, true)) continue;
             if (file.isFile() && expected.equals(prefs.getString("sha." + asset.name, "")) &&
                     file.length() == prefs.getLong("size." + asset.name, -1) &&
                     file.lastModified() == prefs.getLong("time." + asset.name, -1)) continue;
@@ -216,9 +217,9 @@ final class Updates {
         try {
             Release.download(release.apk, apk, release.apk.checksum(sums), progress);
             PackageInfo archive = app.getPackageManager().getPackageArchiveInfo(apk.toString(), 0);
+            boolean includePre = includePrereleases();
             if (archive == null || !app.getPackageName().equals(archive.packageName) || archive.versionName == null ||
-                    !Release.newer(archive.versionName, version) || Release.newer(release.tag, archive.versionName) ||
-                    Release.newer(archive.versionName, release.tag))
+                    !Release.newer(archive.versionName, version, includePre) || !Release.sameVersion(release.tag, archive.versionName))
                 throw new IOException("The APK package or version does not match this Halo 3 release.");
             try {
                 PackageInfo installed = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
