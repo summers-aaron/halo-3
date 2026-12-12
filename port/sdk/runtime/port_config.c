@@ -41,6 +41,10 @@ enum { k_kind_choice, k_kind_number, k_kind_rate, k_kind_flag, k_kind_text, k_ki
 #define CONFIG_ACCELERATION_MAX 200ul
 #define CONFIG_MULTIPLIER_MIN 10ul    // 0.1 .. 3.0 (zoom, vehicle)
 #define CONFIG_MULTIPLIER_MAX 300ul
+#define CONFIG_DEADZONE_MIN 0ul       // 0.0 .. 50.0 (% of a stick's travel)
+#define CONFIG_DEADZONE_MAX 5000ul
+#define CONFIG_LEFT_DEADZONE_DEFAULT 2395ul  // 23.95%: XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE, 7849
+#define CONFIG_RIGHT_DEADZONE_DEFAULT 2652ul // 26.52%: XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE, 8689
 
 enum { k_section_display, k_section_audio, k_section_network, k_section_paths, k_section_input, k_section_bindings,
        k_section_count };
@@ -150,6 +154,12 @@ static const config_setting k_settings[PORT_SETTING_COUNT] = {
       "right mouse button, zoom on the middle one); a binding left out below takes this preset's" },
     { k_section_input, "controller_rumble", "HALO3_CONTROLLER_RUMBLE", k_kind_flag, 1, 0, 0, 0, "1",
       "1: enable controller rumble; 0: disable controller rumble for all controllers" },
+    { k_section_input, "controller_left_deadzone", "HALO3_CONTROLLER_LEFT_DEADZONE", k_kind_decimal, 1,
+      CONFIG_DEADZONE_MIN, CONFIG_DEADZONE_MAX, 0, "23.95",
+      "0.0 to 50.0; the left stick's dead zone, in % of its travel (23.95: the original, XInput's 7849)" },
+    { k_section_input, "controller_right_deadzone", "HALO3_CONTROLLER_RIGHT_DEADZONE", k_kind_decimal, 1,
+      CONFIG_DEADZONE_MIN, CONFIG_DEADZONE_MAX, 0, "26.52",
+      "0.0 to 50.0; the right stick's dead zone, in % of its travel (26.52: the original, XInput's 8689)" },
 #define CONFIG_BINDING_ROW(id, key, label, modern, classic) \
     { k_section_bindings, key, "", k_kind_binding, 1, 0, 0, 0, modern, "" },
     PORT_KBM_ACTIONS(CONFIG_BINDING_ROW)
@@ -224,6 +234,8 @@ static struct {
     int invert_mouse_y;
     int crouch_hold;
     int controller_rumble;
+    int controller_left_deadzone;  // XInput units (deadzone_units)
+    int controller_right_deadzone;
 } g_config_cache;
 
 static volatile char g_save_busy; // one port_config_save at a time (g_file, g_text)
@@ -345,6 +357,24 @@ static int decimal_of(const char *text, config_size length, unsigned long *hundr
         fraction *= 10ul; // thousandths
     *hundredths = whole * 100ul + (fraction + 5ul) / 10ul;
     return 1;
+}
+
+// A stick dead zone setting's value ("5", "23.95") in XInput units. The defaults give XInput's own constants exactly
+// (23.95% of 32767 rounds to 7848, not 7849), so a player who leaves them keeps the original's sticks bit for bit.
+static int deadzone_units(const char *value, int left_stick)
+{
+    const unsigned long fallback = left_stick ? CONFIG_LEFT_DEADZONE_DEFAULT : CONFIG_RIGHT_DEADZONE_DEFAULT;
+    unsigned long hundredths;
+    config_size length = 0;
+    while (value[length])
+        length++;
+    if (!decimal_of(value, length, &hundredths)) // a launch's variable that is not a number
+        hundredths = fallback;
+    if (hundredths > CONFIG_DEADZONE_MAX)
+        hundredths = CONFIG_DEADZONE_MAX;
+    if (hundredths == fallback)
+        return left_stick ? 7849 : 8689;
+    return (int)((hundredths * 32767ul + 5000ul) / 10000ul);
 }
 
 // Hundredths as halo3.ini writes them: "1.0", "2.5", "0.75".
@@ -1291,6 +1321,10 @@ void port_config_init(void)
         v = g_config.locked[PORT_SETTING_CONTROLLER_RUMBLE] ? g_config.launch[PORT_SETTING_CONTROLLER_RUMBLE] : g_config.value[PORT_SETTING_CONTROLLER_RUMBLE];
         on = flag_of(v, length_of(v));
         __atomic_store_n(&g_config_cache.controller_rumble, on >= 0 ? on : 1, __ATOMIC_RELAXED);
+        v = g_config.locked[PORT_SETTING_CONTROLLER_LEFT_DEADZONE] ? g_config.launch[PORT_SETTING_CONTROLLER_LEFT_DEADZONE] : g_config.value[PORT_SETTING_CONTROLLER_LEFT_DEADZONE];
+        __atomic_store_n(&g_config_cache.controller_left_deadzone, deadzone_units(v, 1), __ATOMIC_RELAXED);
+        v = g_config.locked[PORT_SETTING_CONTROLLER_RIGHT_DEADZONE] ? g_config.launch[PORT_SETTING_CONTROLLER_RIGHT_DEADZONE] : g_config.value[PORT_SETTING_CONTROLLER_RIGHT_DEADZONE];
+        __atomic_store_n(&g_config_cache.controller_right_deadzone, deadzone_units(v, 0), __ATOMIC_RELAXED);
     }
     __atomic_store_n(&g_config.initialized, 1, __ATOMIC_RELEASE);
     // 6. the log
@@ -1447,6 +1481,12 @@ int port_config_set(int setting, const char *value)
             case PORT_SETTING_CONTROLLER_RUMBLE:
                 on = flag_of(v, length_of(v));
                 __atomic_store_n(&g_config_cache.controller_rumble, on >= 0 ? on : 1, __ATOMIC_RELAXED);
+                break;
+            case PORT_SETTING_CONTROLLER_LEFT_DEADZONE:
+                __atomic_store_n(&g_config_cache.controller_left_deadzone, deadzone_units(v, 1), __ATOMIC_RELAXED);
+                break;
+            case PORT_SETTING_CONTROLLER_RIGHT_DEADZONE:
+                __atomic_store_n(&g_config_cache.controller_right_deadzone, deadzone_units(v, 0), __ATOMIC_RELAXED);
                 break;
             default:
                 break;
@@ -1733,6 +1773,13 @@ int port_config_controller_rumble(void)
     if (__builtin_expect(__atomic_load_n(&g_config.initialized, __ATOMIC_ACQUIRE), 1))
         return __atomic_load_n(&g_config_cache.controller_rumble, __ATOMIC_RELAXED);
     return flag_now(PORT_SETTING_CONTROLLER_RUMBLE, 1);
+}
+int port_config_controller_deadzone(int left_stick)
+{
+    if (__builtin_expect(__atomic_load_n(&g_config.initialized, __ATOMIC_ACQUIRE), 1))
+        return __atomic_load_n(left_stick ? &g_config_cache.controller_left_deadzone
+                                          : &g_config_cache.controller_right_deadzone, __ATOMIC_RELAXED);
+    return left_stick ? 7849 : 8689;
 }
 
 static float decimal_now(int setting, unsigned long fallback)

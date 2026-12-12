@@ -1,6 +1,7 @@
 #include "math/real_math.h"
 #include "input/input_xinput.h"
 #include "input/input.h"
+#include "port_start_menu_settings.h"
 #include <string.h>
 struct debug_gamepad_data;
 
@@ -76,7 +77,8 @@ bool input_xinput_update_gamepad(unsigned long user_index, unsigned long millise
 
 void udpate_game_stick(bool left_stick, point2d *stick, short x, short y)
 {
-    short dead_zone = left_stick ? 7849 : 8689;
+    // halo3.ini's controller_left_deadzone / controller_right_deadzone (the original's 7849 and 8689 by default)
+    short dead_zone = (short)port_settings_controller_deadzone(left_stick ? 1 : 0);
     stick->x = input_xinput_scale_axis(x, dead_zone);
     stick->y = input_xinput_scale_axis(y, dead_zone);
 }

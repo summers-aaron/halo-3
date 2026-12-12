@@ -36,6 +36,12 @@ PORT_MS_ABI const port_settings_category *port_settings_categories(int *count);
 #define PORT_CONTROLS_RUMBLE_HINT_ID  0x72100001
 #define PORT_CONTROLS_RUMBLE_ON_ID    0x72100002
 #define PORT_CONTROLS_RUMBLE_OFF_ID   0x72100003
+#define PORT_CONTROLS_LEFT_DEADZONE_TITLE_ID  0x72100004
+#define PORT_CONTROLS_RIGHT_DEADZONE_TITLE_ID 0x72100005
+#define PORT_CONTROLS_DEADZONE_HINT_ID        0x72100006
+// A dead zone's value as the list shows it: this + its hundredths of a percent (0 .. 5000), so a change is a new id.
+#define PORT_CONTROLS_DEADZONE_VALUE_ID       0x72110000
+#define PORT_CONTROLS_DEADZONE_VALUE_MAX      5000
 enum { PORT_SETTINGS_KIND_COLUMN = 0x73000000, PORT_SETTINGS_ARG_COLUMN, PORT_SETTINGS_ENABLED_COLUMN };
 enum { PORT_ROW_SETTING, PORT_ROW_BINDING, PORT_ROW_RESET };
 typedef struct {
@@ -57,6 +63,15 @@ PORT_MS_ABI void port_settings_reset_defaults(void);
 PORT_MS_ABI int port_settings_controller_rumble_enabled(void);
 PORT_MS_ABI int port_settings_controller_rumble_locked(void);
 PORT_MS_ABI int port_settings_toggle_controller_rumble(void);
+// [input] controller_left_deadzone / controller_right_deadzone in XInput units (0 .. 16384): 1 the left stick.
+PORT_MS_ABI int port_settings_controller_deadzone(int left_stick);
+// The same dead zone as the Game Controls page shows it: hundredths of a percent (0 .. 5000), and as text ("5%").
+PORT_MS_ABI int port_settings_controller_deadzone_hundredths(int left_stick);
+PORT_MS_ABI void port_settings_controller_deadzone_text(int hundredths, char *out, unsigned int capacity);
+PORT_MS_ABI int port_settings_controller_deadzone_locked(int left_stick);
+// Moves a dead zone a whole percent up (`step` 1) or down (-1), within 0 .. 50 (`wrap`: past 50 goes to 0, for the A
+// button), and saves halo3.ini. Returns whether it changed.
+PORT_MS_ABI int port_settings_step_controller_deadzone(int left_stick, int step, int wrap);
 PORT_MS_ABI int port_release_toast_consume(char *title_out, unsigned int title_cap,
     char *message_out, unsigned int message_cap);
 PORT_MS_ABI void port_release_toast_mark_seen(void);

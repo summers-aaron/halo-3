@@ -70,6 +70,8 @@ enum port_setting {
     PORT_SETTING_CROUCH_HOLD,   // [input]   crouch_hold    HALO3_CROUCH_HOLD    1 (hold) | 0 (toggle)            (live)
     PORT_SETTING_KBM_PRESET,    // [input]   kbm_preset     HALO3_KBM_PRESET     modern | classic                 (live)
     PORT_SETTING_CONTROLLER_RUMBLE, // [input] controller_rumble HALO3_CONTROLLER_RUMBLE 1 | 0                    (live)
+    PORT_SETTING_CONTROLLER_LEFT_DEADZONE,  // [input] controller_left_deadzone HALO3_CONTROLLER_LEFT_DEADZONE 0 .. 50 (%) (live)
+    PORT_SETTING_CONTROLLER_RIGHT_DEADZONE, // [input] controller_right_deadzone HALO3_CONTROLLER_RIGHT_DEADZONE 0 .. 50 (%) (live)
     // [bindings] <action> = <inputs>: one per keyboard and mouse action (kbm_bindings.h's PORT_KBM_ACTIONS, in its
     // order: PORT_SETTING_BINDING_FIRST + port_kbm_action), "space", "1, wheel", "none"; no variable (live)
     PORT_SETTING_BINDING_FIRST,
@@ -158,6 +160,9 @@ int port_config_invert_mouse_y(void);            // 1: moving the mouse forward 
 int port_config_crouch_hold(void);          // 1 hold to crouch, 0 a press toggles it
 int port_config_kbm_preset(void);           // port_kbm_preset: what the bindings started from
 int port_config_controller_rumble(void);    // 1 controller rumble enabled, 0 disabled for all controllers
+// A controller stick's dead zone in XInput units (0 .. 16384 of 32767): 1 the left stick, 0 the right. The defaults
+// are XInput's XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE (7849) and XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE (8689). Any thread.
+int port_config_controller_deadzone(int left_stick);
 // [bindings]: every action's inputs as they are now (a binding halo3.ini leaves out has kbm_preset's).
 void port_config_kbm_bindings(port_kbm_bindings *out);
 // Sets the bindings that differ from `bindings` (the menu's capture: port_kbm_assign on port_config_kbm_bindings).

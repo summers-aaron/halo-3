@@ -65,8 +65,8 @@ static int pc_controls_kbm_category()
     return -1;
 }
 
-// Appends Controller Rumble (live toggle) and Mouse & Keyboard (submenu link, like Flying Camera)
-// to the Game Controls list datasource.
+// Appends Controller Rumble (live toggle), the two stick dead zones (live, a percent at a time) and Mouse & Keyboard
+// (submenu link, like Flying Camera) to the Game Controls list datasource.
 class c_pc_start_menu_controls_data : public c_gui_tag_datasource
 {
 public:
@@ -83,7 +83,7 @@ public:
         }
     }
 
-    virtual long get_current_item_count_internal() { return m_native_count + 1 + (m_kbm_category >= 0 ? 1 : 0); }
+    virtual long get_current_item_count_internal() { return m_native_count + 3 + (m_kbm_category >= 0 ? 1 : 0); }
 
     virtual bool get_string_id_value(long element, long column, long *value)
     {
@@ -104,7 +104,19 @@ public:
                 return false;
             return true;
         }
-        if (extra == 1 && m_kbm_category >= 0)
+        if (extra == 1 || extra == 2)
+        {
+            if (column == _string_id_name || column == _start_menu_string_display_name)
+                *value = extra == 1 ? PORT_CONTROLS_LEFT_DEADZONE_TITLE_ID : PORT_CONTROLS_RIGHT_DEADZONE_TITLE_ID;
+            else if (column == STRING_ID(gui, display_group) && m_display_group != NONE)
+                *value = m_display_group;
+            else if (column == _start_menu_string_description)
+                *value = PORT_CONTROLS_DEADZONE_HINT_ID;
+            else
+                return false;
+            return true;
+        }
+        if (extra == 3 && m_kbm_category >= 0)
         {
             if (column == _string_id_name || column == _start_menu_string_display_name)
                 *value = PORT_SETTINGS_TITLE_ID + m_kbm_category;
@@ -161,6 +173,12 @@ bool c_settings_controls_sidebar_items_datasource::get_string_id_value(long elem
             {
                 *value = port_settings_controller_rumble_enabled() ? PORT_CONTROLS_RUMBLE_ON_ID
                                                                    : PORT_CONTROLS_RUMBLE_OFF_ID;
+                return true;
+            }
+            if (name == PORT_CONTROLS_LEFT_DEADZONE_TITLE_ID || name == PORT_CONTROLS_RIGHT_DEADZONE_TITLE_ID)
+            {
+                *value = PORT_CONTROLS_DEADZONE_VALUE_ID +
+                         port_settings_controller_deadzone_hundredths(name == PORT_CONTROLS_LEFT_DEADZONE_TITLE_ID);
                 return true;
             }
             c_gui_data *data = start_menu_settings_find_data(this->screen, (int)name, 0);
@@ -618,6 +636,22 @@ bool c_start_menu_settings_controls::get_string_by_string_id(long id, c_static_w
     else if (id == PORT_CONTROLS_RUMBLE_HINT_ID)
         label = port_l10n_get(port_settings_controller_rumble_locked() ? PORT_L10N_CONTROLLER_RUMBLE_LOCKED
                                                                        : PORT_L10N_CONTROLLER_RUMBLE_HINT);
+    else if (id == PORT_CONTROLS_LEFT_DEADZONE_TITLE_ID || id == PORT_CONTROLS_RIGHT_DEADZONE_TITLE_ID)
+    {
+        label = port_l10n_get(id == PORT_CONTROLS_LEFT_DEADZONE_TITLE_ID ? PORT_L10N_CONTROLLER_LEFT_DEADZONE
+                                                                         : PORT_L10N_CONTROLLER_RIGHT_DEADZONE);
+        uppercase = true;
+    }
+    else if (id == PORT_CONTROLS_DEADZONE_HINT_ID)
+        label = port_l10n_get(PORT_L10N_CONTROLLER_DEADZONE_HINT);
+    else if (id >= PORT_CONTROLS_DEADZONE_VALUE_ID &&
+             id <= PORT_CONTROLS_DEADZONE_VALUE_ID + PORT_CONTROLS_DEADZONE_VALUE_MAX)
+    {
+        char percent[16];
+        port_settings_controller_deadzone_text((int)(id - PORT_CONTROLS_DEADZONE_VALUE_ID), percent, sizeof(percent));
+        utf8_string_to_wchar_string((const utf8 *)percent, text->m_string, 1024, 0);
+        return true;
+    }
     else if (id >= PORT_SETTINGS_TITLE_ID)
     {
         int count = 0;
@@ -649,7 +683,8 @@ void c_start_menu_settings_controls::update(unsigned long current_milliseconds)
     if (list && group && list->get_data() &&
         list->get_data()->get_string_id_value(list->get_focused_element_handle(), _start_menu_string_description,
                                               &hint) &&
-        (hint == PORT_CONTROLS_RUMBLE_HINT_ID || hint >= PORT_SETTINGS_HINT_ID))
+        (hint == PORT_CONTROLS_RUMBLE_HINT_ID || hint == PORT_CONTROLS_DEADZONE_HINT_ID ||
+         hint >= PORT_SETTINGS_HINT_ID))
     {
         c_gui_text_widget *description =
             static_cast<c_gui_text_widget *>(gui_widget_find_child_by_name(group, _gui_text_widget));
@@ -667,6 +702,13 @@ bool c_start_menu_settings_controls::handle_list_item_chosen(const c_controller_
         choice == PORT_CONTROLS_RUMBLE_TITLE_ID)
     {
         port_settings_toggle_controller_rumble();
+        return true;
+    }
+    if (list == _start_menu_string_start_menu_items && data &&
+        (choice == PORT_CONTROLS_LEFT_DEADZONE_TITLE_ID || choice == PORT_CONTROLS_RIGHT_DEADZONE_TITLE_ID))
+    {
+        // A steps up a percent and wraps past 50 to 0; left and right step either way without wrapping.
+        port_settings_step_controller_deadzone(choice == PORT_CONTROLS_LEFT_DEADZONE_TITLE_ID, 1, 1);
         return true;
     }
     return c_start_menu_pane_screen_widget::handle_list_item_chosen(message, list, item, data);
@@ -1303,6 +1345,12 @@ bool c_start_menu_settings_controls::handle_controller_input_message(const c_con
                 choice == PORT_CONTROLS_RUMBLE_TITLE_ID)
             {
                 port_settings_toggle_controller_rumble();
+                handled = true;
+            }
+            else if (choice == PORT_CONTROLS_LEFT_DEADZONE_TITLE_ID || choice == PORT_CONTROLS_RIGHT_DEADZONE_TITLE_ID)
+            {
+                port_settings_step_controller_deadzone(choice == PORT_CONTROLS_LEFT_DEADZONE_TITLE_ID,
+                                                       type == _event_type_tab_right ? 1 : -1, 0);
                 handled = true;
             }
         }

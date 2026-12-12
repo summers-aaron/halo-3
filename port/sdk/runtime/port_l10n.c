@@ -388,6 +388,28 @@ static const char *const k_l10n[PORT_L10N_STR_COUNT][PORT_L10N_LANG_COUNT] = {
         "開啟或關閉控制器震動。已由 HALO3_CONTROLLER_RUMBLE 鎖定。",
         "Ativa ou desativa a vibração dos controles. Bloqueado por HALO3_CONTROLLER_RUMBLE."
     },
+    [PORT_L10N_CONTROLLER_LEFT_DEADZONE] = {
+        "Left Stick Dead Zone", "左スティックのデッドゾーン", "Totzone linker Stick", "Zone morte stick gauche",
+        "Zona muerta stick izquierdo", "Zona muerta stick izquierdo", "Zona morta levetta sinistra", "왼쪽 스틱 데드존",
+        "左搖桿死區", "Zona morta do analógico esquerdo"
+    },
+    [PORT_L10N_CONTROLLER_RIGHT_DEADZONE] = {
+        "Right Stick Dead Zone", "右スティックのデッドゾーン", "Totzone rechter Stick", "Zone morte stick droit",
+        "Zona muerta stick derecho", "Zona muerta stick derecho", "Zona morta levetta destra", "오른쪽 스틱 데드존",
+        "右搖桿死區", "Zona morta do analógico direito"
+    },
+    [PORT_L10N_CONTROLLER_DEADZONE_HINT] = {
+        "How far a stick must move before the game responds. Lower is more responsive; raise it if the view drifts. Original: about 24% (left) and 27% (right).",
+        "ゲームが反応するまでにスティックを倒す量です。低いほど敏感になります。視点が勝手に動く場合は上げてください。初期値：左 約24%、右 約27%。",
+        "Wie weit ein Stick bewegt werden muss, bevor das Spiel reagiert. Niedriger reagiert schneller; erhöhen, wenn die Ansicht driftet. Original: etwa 24 % (links) und 27 % (rechts).",
+        "Course du stick avant que le jeu réagisse. Plus bas est plus réactif ; augmentez si la vue dérive. Original : environ 24 % (gauche) et 27 % (droit).",
+        "Cuánto debe moverse un stick antes de que el juego responda. Más bajo es más sensible; súbelo si la vista se desplaza sola. Original: aprox. 24 % (izq.) y 27 % (der.).",
+        "Cuánto debe moverse un stick antes de que el juego responda. Más bajo es más sensible; súbelo si la vista se mueve sola. Original: aprox. 24 % (izq.) y 27 % (der.).",
+        "Quanto deve muoversi una levetta prima che il gioco risponda. Più basso è più reattivo; alzalo se la visuale si sposta da sola. Originale: circa 24% (sinistra) e 27% (destra).",
+        "게임이 반응하기 전에 스틱을 움직여야 하는 정도입니다. 낮을수록 민감합니다. 시점이 저절로 움직이면 높이세요. 원래 값: 왼쪽 약 24%, 오른쪽 약 27%.",
+        "搖桿需推動多少遊戲才會反應。數值越低越靈敏；若視角自行飄移請調高。原始值：左約 24%，右約 27%。",
+        "Quanto o analógico precisa se mover antes de o jogo responder. Menor é mais sensível; aumente se a câmera se mover sozinha. Original: cerca de 24% (esquerdo) e 27% (direito)."
+    },
 
     // ---- Display settings ----
     [PORT_L10N_SET_WINDOW_MODE] = {
