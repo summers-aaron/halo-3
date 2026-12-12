@@ -625,9 +625,13 @@ PORT_MS_ABI void port_settings_reset_defaults(void)
             }
         }
     }
-    if (!port_config_locked(PORT_SETTING_CONTROLLER_RUMBLE) &&
-        port_config_set(PORT_SETTING_CONTROLLER_RUMBLE, port_config_default(PORT_SETTING_CONTROLLER_RUMBLE)) > 0)
-        changed = 1;
+    static const int k_controller_settings[] = { PORT_SETTING_CONTROLLER_RUMBLE, PORT_SETTING_CONTROLLER_LEFT_DEADZONE,
+                                                 PORT_SETTING_CONTROLLER_RIGHT_DEADZONE };
+    for (int i = 0; i < (int)(sizeof(k_controller_settings) / sizeof(k_controller_settings[0])); i++) {
+        const int setting = k_controller_settings[i];
+        if (!port_config_locked(setting) && port_config_set(setting, port_config_default(setting)) > 0)
+            changed = 1;
+    }
     if (changed) {
         refresh_resolutions();
         port_config_save();
@@ -642,6 +646,83 @@ PORT_MS_ABI int port_settings_controller_rumble_enabled(void)
 PORT_MS_ABI int port_settings_controller_rumble_locked(void)
 {
     return port_config_locked(PORT_SETTING_CONTROLLER_RUMBLE);
+}
+
+PORT_MS_ABI int port_settings_controller_deadzone(int left_stick)
+{
+    return port_config_controller_deadzone(left_stick);
+}
+
+static int deadzone_setting(int left_stick)
+{
+    return left_stick ? PORT_SETTING_CONTROLLER_LEFT_DEADZONE : PORT_SETTING_CONTROLLER_RIGHT_DEADZONE;
+}
+
+PORT_MS_ABI int port_settings_controller_deadzone_hundredths(int left_stick)
+{
+    char value[PORT_CONFIG_VALUE];
+    port_config_value(deadzone_setting(left_stick), value, sizeof(value));
+    unsigned long whole = 0, fraction = 0;
+    int i = 0, decimals = 0;
+    for (; value[i] >= '0' && value[i] <= '9' && i < 6; i++)
+        whole = whole * 10ul + (unsigned long)(value[i] - '0');
+    if (value[i] == '.')
+        for (i++; value[i] >= '0' && value[i] <= '9'; i++)
+            if (decimals < 2) {
+                fraction = fraction * 10ul + (unsigned long)(value[i] - '0');
+                decimals++;
+            }
+    for (; decimals < 2; decimals++)
+        fraction *= 10ul;
+    const unsigned long hundredths = whole * 100ul + fraction;
+    return hundredths > PORT_CONTROLS_DEADZONE_VALUE_MAX ? PORT_CONTROLS_DEADZONE_VALUE_MAX : (int)hundredths;
+}
+
+// "5%", "23.95%", "26.5%".
+PORT_MS_ABI void port_settings_controller_deadzone_text(int hundredths, char *out, unsigned int capacity)
+{
+    if (hundredths < 0)
+        hundredths = 0;
+    out[0] = 0;
+    append_number(out, capacity, (unsigned long)hundredths / 100ul);
+    if (hundredths % 100) {
+        append(out, capacity, ".");
+        append_number(out, capacity, (unsigned long)hundredths / 10ul % 10ul);
+        if (hundredths % 10)
+            append_number(out, capacity, (unsigned long)hundredths % 10ul);
+    }
+    append(out, capacity, "%");
+}
+
+PORT_MS_ABI int port_settings_controller_deadzone_locked(int left_stick)
+{
+    return port_config_locked(deadzone_setting(left_stick));
+}
+
+PORT_MS_ABI int port_settings_step_controller_deadzone(int left_stick, int step, int wrap)
+{
+    const int setting = deadzone_setting(left_stick);
+    if (port_config_locked(setting))
+        return 0;
+    const int now = port_settings_controller_deadzone_hundredths(left_stick);
+    int next; // whole percents; a value between them goes to the next one
+    if (step > 0) {
+        next = now / 100 + 1;
+        if (next > 50)
+            next = wrap ? 0 : 50;
+    } else {
+        next = (now + 99) / 100 - 1;
+        if (next < 0)
+            next = 0;
+    }
+    char text[8];
+    text[0] = 0;
+    append_number(text, sizeof(text), (unsigned long)next);
+    if (port_config_set(setting, text) > 0) {
+        port_config_save();
+        return 1;
+    }
+    return 0;
 }
 
 PORT_MS_ABI int port_settings_toggle_controller_rumble(void)
