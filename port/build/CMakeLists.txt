@@ -174,6 +174,12 @@ set(halo3_includes
 set(halo3_system_includes
     "${HALO3_PORT}/sdk/xdk-compat/include/xbox"
     "${halo3_sdk_headers}")
+if(HALO3_PORT_TARGET STREQUAL "macos")
+  # The xdk-compat case forwarders (PPCIntrinsics.h -> ppcintrinsics.h) exist for case-sensitive hosts. On the
+  # default case-insensitive APFS they resolve to themselves through port/sdk/include and hide the real SDK header
+  # behind an already-set include guard, so __vector4 and the VMX intrinsics are never declared. Drop them there.
+  list(REMOVE_ITEM halo3_system_includes "${HALO3_PORT}/sdk/xdk-compat/include/xbox")
+endif()
 
 if(HALO3_PORT_ARCH MATCHES "^(x86_64|aarch64)$")
   list(APPEND halo3_defines HALO3_BOTS_ENABLED=1)
