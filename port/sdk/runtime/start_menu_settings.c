@@ -29,9 +29,9 @@ static port_setting_descriptor k_display_rows[] = {
     { PORT_SETTING_ASPECT_RATIO, "Aspect Ratio", "Auto matches your display, or choose 16:9, 16:10 or 21:9 ultrawide.",
       { "auto", "16:9", "16:10", "21:9" }, { "Auto (Display)", "16:9", "16:10", "21:9 (Ultrawide)" } },
     { PORT_SETTING_RESOLUTION, "Resolution", "The size the game renders at. Presets follow the chosen aspect ratio.",
-      { "native" }, { "Original (1152x640)" } },
+      { "360", "native" }, { "360p", "Original (1152x640)" } },
     { PORT_SETTING_FPS_CAP, "FPS Cap", "Frames a second. Above 30 the frames between the game's ticks are blended.",
-      { "30", "60", "120", "144", "240", "0" }, { "30", "60", "120", "144", "240", "Uncapped" } },
+      { "30" }, { "30" } },
     { PORT_SETTING_VSYNC, "VSync", "Waits for the display's refresh. Auto: on at 30 FPS, off above.",
       { "auto", "1", "0" }, { "Auto", "On", "Off" } },
 };
@@ -46,14 +46,14 @@ static const port_setting_descriptor k_graphics_rows[] = {
     { PORT_SETTING_ANTIALIASING, "Anti-Aliasing", "Smooths jagged 3D edges before the HUD and text are drawn.",
       { "off", "fxaa", "smaa" }, { "Off", "FXAA", "SMAA" } },
     { PORT_SETTING_SHADOW_RES, "Shadow Resolution", "Increases dynamic shadow map resolution.",
-      { "512", "1024", "2048" }, { "Original (512)", "High (1024)", "Ultra (2048)" } },
+      { "256", "512", "1024", "2048" }, { "Low (256)", "Original (512)", "High (1024)", "Ultra (2048)" } },
     { PORT_SETTING_SPLITSCREEN_QUALITY, "Split-Screen Quality", "Keeps full single-player graphics detail in split-screen instead of console reductions.",
       { "0", "1" }, { "Original", "Full" } },
 #ifndef __ANDROID__
     { PORT_SETTING_SHADER_PACK, "Shader Pack", "Switch live between Original and Performance shaders (also F10).",
       { "0", "1" }, { "Original", "Performance" } },
 #endif
-};
+};                               
 
 static port_setting_descriptor k_gameplay_rows[] = {
     { PORT_SETTING_SPLITSCREEN_SYMMETRIC_HUD, "Split-Screen HUD Margins", "Symmetric gives each player equal margins. Retail TV uses the outer edges of the display.",

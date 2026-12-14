@@ -10,6 +10,7 @@ static inline void port_add_resolution(port_resolution_choice *choices, int *cou
                                        int standard, int exact)
 {
     if (!port_resolution_supported(w, h)) return;
+    if (*count >= PORT_RESOLUTION_CHOICES) return;
     port_resolution_choice *choice = &choices[*count];
     choice->value[0] = 0;
     append_number(choice->value, sizeof(choice->value), w);
@@ -47,12 +48,13 @@ static inline int port_resolution_choices_for_aspect(unsigned display_w, unsigne
                                                      const char *aspect, const char *current,
                                                      port_resolution_choice choices[PORT_RESOLUTION_CHOICES])
 {
-    static const unsigned tiers[PORT_RESOLUTION_TIERS] = { 540, 720, 900, 1080, 1440, 2160 };
+    static const unsigned tiers[] = { 360, 540, 720, 900, 1080, 1440, 2160 };
+    const unsigned tier_count = sizeof(tiers) / sizeof(tiers[0]);
     const int is_auto = !aspect || !*aspect || same_text(aspect, "auto");
     copy(choices[0].value, sizeof(choices[0].value), "native");
     copy(choices[0].label, sizeof(choices[0].label), "Original (1152x640)");
     int count = 1;
-    for (int i = 0; i < PORT_RESOLUTION_TIERS; ++i) {
+    for (unsigned i = 0; i < tier_count; ++i) {
         if (aspect && same_text(aspect, "16:10") && tiers[i] == 900)
             port_add_resolution(choices, &count, 1280, 800, 0, 0);
         port_add_resolution(choices, &count, port_aspect_ratio_width(display_w, display_h, aspect, tiers[i]),
@@ -61,7 +63,7 @@ static inline int port_resolution_choices_for_aspect(unsigned display_w, unsigne
     if (is_auto) port_add_resolution(choices, &count, display_w, display_h, 0, 1);
     for (int i = 0; i < count; ++i)
         if (same_text(choices[i].value, current)) return count;
-    if (*current && text_length(current) < sizeof(choices[count].value)) {
+    if (count < PORT_RESOLUTION_CHOICES && *current && text_length(current) < sizeof(choices[count].value)) {
         port_resolution_choice *custom = &choices[count++];
         copy(custom->value, sizeof(custom->value), current);
         copy(custom->label, sizeof(custom->label), "Custom (");
@@ -75,18 +77,19 @@ static inline int port_resolution_choices_for_aspect(unsigned display_w, unsigne
 static inline int port_resolution_choices(unsigned w, unsigned h, const char *current,
                                            port_resolution_choice choices[PORT_RESOLUTION_CHOICES])
 {
-    static const unsigned tiers[PORT_RESOLUTION_TIERS] = { 540, 720, 900, 1080, 1440, 2160 };
+    static const unsigned tiers[] = { 360, 540, 720, 900, 1080, 1440, 2160 };
+    const unsigned tier_count = sizeof(tiers) / sizeof(tiers[0]);
     copy(choices[0].value, sizeof(choices[0].value), "native");
     copy(choices[0].label, sizeof(choices[0].label), "Original (1152x640)");
     int count = 1;
-    for (int i = 0; i < PORT_RESOLUTION_TIERS; ++i)
+    for (unsigned i = 0; i < tier_count; ++i)
         port_add_resolution(choices, &count, port_resolution_tier_width(w, h, tiers[i]), tiers[i], 0, 0);
     port_add_resolution(choices, &count, w, h, 0, 1);
-    for (int i = 0; i < PORT_RESOLUTION_TIERS; ++i)
+    for (unsigned i = 0; i < tier_count; ++i)
         port_add_resolution(choices, &count, port_resolution_tier_width(16, 9, tiers[i]), tiers[i], 1, 0);
     for (int i = 0; i < count; ++i)
         if (same_text(choices[i].value, current)) return count;
-    if (*current && text_length(current) < sizeof(choices[count].value)) {
+    if (count < PORT_RESOLUTION_CHOICES && *current && text_length(current) < sizeof(choices[count].value)) {
         port_resolution_choice *custom = &choices[count++];
         copy(custom->value, sizeof(custom->value), current);
         copy(custom->label, sizeof(custom->label), "Custom (");
