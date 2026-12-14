@@ -174,6 +174,12 @@ set(halo3_includes
 set(halo3_system_includes
     "${HALO3_PORT}/sdk/xdk-compat/include/xbox"
     "${halo3_sdk_headers}")
+if(HALO3_PORT_TARGET STREQUAL "macos")
+  # The xdk-compat case forwarders (PPCIntrinsics.h -> ppcintrinsics.h) exist for case-sensitive hosts. On the
+  # default case-insensitive APFS they resolve to themselves through port/sdk/include and hide the real SDK header
+  # behind an already-set include guard, so __vector4 and the VMX intrinsics are never declared. Drop them there.
+  list(REMOVE_ITEM halo3_system_includes "${HALO3_PORT}/sdk/xdk-compat/include/xbox")
+endif()
 
 if(HALO3_PORT_ARCH MATCHES "^(x86_64|aarch64)$")
   list(APPEND halo3_defines HALO3_BOTS_ENABLED=1)
@@ -324,8 +330,10 @@ file(GLOB halo3_gpu_sources CONFIGURE_DEPENDS "${HALO3_PORT}/shaders/*.cpp" "${H
 add_library(halo3_gpu OBJECT ${halo3_gpu_sources})
 set_target_properties(halo3_gpu PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
 if(HALO3_PORT_TARGET STREQUAL "macos")
-  target_sources(halo3_gpu PRIVATE "${HALO3_PORT}/sdk/d3d/metal_backend.mm")
-  set_source_files_properties("${HALO3_PORT}/sdk/d3d/metal_backend.mm" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+  # The native Metal backend: metal_backend.mm with metal_resources/pipeline/commands/present.mm (metal_internal.h).
+  file(GLOB halo3_metal_sources CONFIGURE_DEPENDS "${HALO3_PORT}/sdk/d3d/metal_*.mm")
+  target_sources(halo3_gpu PRIVATE ${halo3_metal_sources})
+  set_source_files_properties(${halo3_metal_sources} PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 endif()
 if(HALO3_PORT_ARCH MATCHES "^(x86_64|aarch64)$")
   target_compile_definitions(halo3_gpu PRIVATE HALO3_64BIT=1)
@@ -447,9 +455,18 @@ if(HALO3_PORT_TARGET STREQUAL "macos")
     add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/halo3.metallib"
       COMMAND "${HALO3_PYTHON}" "${HALO3_PORT}/tools/metal/shaders.py" --output "${CMAKE_BINARY_DIR}/halo3.metallib"
       DEPENDS "${HALO3_PORT}/tools/metal/shaders.py" "${HALO3_PORT}/sdk/d3d/metal_rect.metal" VERBATIM)
+    # "Halo 3.app": the Cocoa launcher (first-run setup from the user's disc), halo3 and the disc tools; and its DMG.
+    set(HALO3_TOOLS_DIR "" CACHE PATH "Prebuilt xiso/xex2pe/shaderpack for the macOS app (empty: build with Odin)")
     add_custom_target(halo3_app
-      COMMAND bash "${HALO3_PORT}/packaging/macos/package.sh" "${CMAKE_BINARY_DIR}"
-      DEPENDS halo3 "${CMAKE_BINARY_DIR}/halo3.metallib" VERBATIM)
+      COMMAND "${CMAKE_COMMAND}" -E env "HALO3_TOOLS_DIR=${HALO3_TOOLS_DIR}"
+        bash "${HALO3_PORT}/packaging/macos/package.sh" "${CMAKE_BINARY_DIR}"
+      DEPENDS halo3 "${CMAKE_BINARY_DIR}/halo3.metallib" USES_TERMINAL VERBATIM)
+    add_custom_target(halo3_dmg
+      COMMAND bash "${HALO3_PORT}/packaging/macos/make-dmg.sh" "${CMAKE_BINARY_DIR}/Halo 3.app"
+        "${CMAKE_BINARY_DIR}/Halo3-macOS-arm64.dmg"
+      BYPRODUCTS "${CMAKE_BINARY_DIR}/Halo3-macOS-arm64.dmg" "${CMAKE_BINARY_DIR}/Halo3-macOS-arm64.dmg.sha256"
+      DEPENDS halo3_app USES_TERMINAL VERBATIM
+      COMMENT "Packaging the macOS Apple Silicon DMG")
   endif()
   return()
 endif()

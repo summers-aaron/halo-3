@@ -50,6 +50,10 @@ Download `Halo3-Setup.exe` or `Halo3-Windows-Portable.zip` from the [releases pa
 
 Download `Halo3-Android-arm64.apk` from the [releases page](https://github.com/summers-aaron/halo-3/releases), install it, and import your retail disc in the setup screen.
 
+### macOS (Apple Silicon)
+
+Open `Halo3-macOS-arm64.dmg` and drag **Halo 3.app** to Applications (macOS 13+ on Apple Silicon, native Metal renderer: no Vulkan loader or MoltenVK needed). The app is ad-hoc signed: on first launch right-click it and choose **Open**, or run `xattr -dr com.apple.quarantine "/Applications/Halo 3.app"`. Select your retail Halo 3 ISO or extracted disc folder (or drop it on the setup window or the app icon); the launcher extracts it, builds the shader pack and translates it to Metal under `~/Library/Application Support/Halo3/`, then starts the game. No game data ships in the DMG.
+
 ## Configuration & Controls
 
 Settings save automatically to `halo3.ini` under `~/.config/halo3/` on Linux, `%APPDATA%\Halo3\` on Windows, or beside the executable in portable mode. Open **Start Menu > Settings** in-game with `F1` in menus, `Esc` in play, or `Home` / `` ` `` for the Guide.
@@ -113,6 +117,24 @@ build-pc/shaderpack --xenos --xenos-abi 5 --all --executable /path/to/default.pe
 ```
 
 Android and macOS cross-toolchains live in `port/build/toolchains/` with packaging scripts in `port/packaging/android/` and `port/packaging/macos/`.
+
+### macOS (Apple Silicon)
+
+Native macOS builds (native Metal renderer, `port/sdk/d3d/metal_*.mm`) produce `Halo 3.app` and a DMG with Homebrew tools and the Xcode Command Line Tools:
+
+```bash
+brew install llvm@22 lld@22 cmake ninja odin inkscape spirv-cross
+python3 -m pip install Pillow fontTools
+cmake -S port/build -B build-pc/macos -G Ninja \
+  --toolchain $PWD/port/build/toolchains/aarch64-apple-darwin.cmake \
+  -DCMAKE_C_COMPILER=$(brew --prefix llvm@22)/bin/clang \
+  -DCMAKE_CXX_COMPILER=$(brew --prefix llvm@22)/bin/clang++ \
+  -DCMAKE_BUILD_TYPE=Release -DHALO3_RETAIL_PE=/path/to/default.pe
+ninja -C build-pc/macos halo3 halo3_app   # build-pc/macos/Halo 3.app
+ninja -C build-pc/macos halo3_dmg         # build-pc/macos/Halo3-macOS-arm64.dmg (+ .sha256)
+```
+
+`-DHALO3_TOOLS_DIR=` points at prebuilt `xiso`/`xex2pe`/`shaderpack` (otherwise they are built with Odin); `HALO3_NAVMESH_DIR` adds bot navmeshes. To run `build-pc/macos/halo3` directly on Metal, give it a SPIR-V Xenos pack of ABI 5 (`HALO3_SHADER_PACK`) and its MSL archive (`HALO3_METAL_MSL_ARCHIVE`, from `python3 port/tools/metal/shaders.py --pack <pack> --msl-archive <file>`); `HALO3_RENDERER=vulkan` still selects Vulkan where a Vulkan loader is installed.
 
 ## Repository Layout
 

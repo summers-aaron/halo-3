@@ -7,14 +7,52 @@ __UINTPTR_TYPE__ port_tag_deltas[PORT_TAG_PAGE_COUNT];
 unsigned int port_tag_map_seq;
 static unsigned char map_lock;
 
-// Run before the game's static constructors. lld defines both symbols for
-// the current ELF image (the NativeActivity builds as a shared object).
+// Run before the game's static constructors. The game stores the addresses of
+// its own globals (D3D resource headers in BSS, tag pointers into data) as
+// four-byte guest addresses, so the executable image needs a guest range too.
 #if defined(__ELF__)
+// lld defines both symbols for the current ELF image.
 extern const unsigned char __ehdr_start[] __attribute__((visibility("hidden")));
 extern const unsigned char _end[] __attribute__((visibility("hidden")));
 __attribute__((constructor(100))) static void register_game_image(void)
 {
     if (!port_tag_map(__ehdr_start, (__UINTPTR_TYPE__)_end - (__UINTPTR_TYPE__)__ehdr_start))
+        __builtin_trap();
+}
+#elif defined(__APPLE__)
+#include <mach-o/ldsyms.h>
+#include <mach-o/loader.h>
+#include <string.h>
+
+// The 4 GB __PAGEZERO puts every Mach-O image above 4 GB, so its globals are
+// never valid as raw 32-bit addresses. Register [mach header, end of the last
+// mapped segment) — __TEXT through __DATA's zero fill, without __LINKEDIT.
+__attribute__((constructor(100))) static void register_game_image(void)
+{
+    const struct mach_header_64 *header = &_mh_execute_header;
+    const unsigned char *command = (const unsigned char *)(header + 1);
+    __UINTPTR_TYPE__ text = 0, end = 0;
+    int have_text = 0;
+    for (unsigned int i = 0; i < header->ncmds; ++i) {
+        const struct load_command *load = (const struct load_command *)command;
+        if (load->cmd == LC_SEGMENT_64) {
+            const struct segment_command_64 *segment = (const struct segment_command_64 *)load;
+            if (!strncmp(segment->segname, SEG_TEXT, sizeof(segment->segname))) {
+                text = (__UINTPTR_TYPE__)segment->vmaddr;
+                have_text = 1;
+            }
+            if (segment->vmsize &&
+                strncmp(segment->segname, SEG_PAGEZERO, sizeof(segment->segname)) &&
+                strncmp(segment->segname, SEG_LINKEDIT, sizeof(segment->segname)) &&
+                segment->vmaddr + segment->vmsize > end)
+                end = (__UINTPTR_TYPE__)(segment->vmaddr + segment->vmsize);
+        }
+        command += load->cmdsize;
+    }
+    if (!have_text || end <= text)
+        __builtin_trap();
+    // The header sits at __TEXT's vmaddr plus the ASLR slide.
+    if (!port_tag_map(header, end - text))
         __builtin_trap();
 }
 #endif

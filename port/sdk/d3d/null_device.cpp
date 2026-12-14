@@ -60,6 +60,14 @@ extern "C" void port_write_error(const char *text);
 // port/sdk/kernel time_*.c: sleeps until QueryPerformanceCounter reads at least `counter`, as exactly as the host's
 // timers allow (Win32 Sleep has millisecond steps, 15.6 ms ones at Windows' default timer resolution).
 extern "C" void port_sleep_until_counter(long long counter);
+#ifdef HALO3_MACHO
+// port/sdk/runtime/window_macos.mm: the display's refresh clock (a CVDisplayLink). Weak: a link without the window
+// runtime keeps the software clock. macOS only (HALO3_MACHO: this file is built for the Windows ABI, so no __APPLE__).
+extern "C" __attribute__((weak)) unsigned int PORT_MS_ABI port_display_refresh_hz(void);
+extern "C" __attribute__((weak)) int PORT_MS_ABI port_display_refresh_wait(unsigned long long *seen,
+                                                                           unsigned int refreshes,
+                                                                           unsigned int timeout_ms);
+#endif
 extern "C" int PORT_MS_ABI port_config_resolution(unsigned int *width, unsigned int *height);
 #ifdef HALO3_64BIT
 extern "C" int PORT_MS_ABI port_vk_shell_available();
@@ -2663,6 +2671,27 @@ s_vblank g_vblank;
 // on them (main_time.cpp waits for events[3] / events[4], which the callback sets) and times presents by swap.
 // Above HALO3_FPS=30 the blanks come at the frame rate (port_vk_vertical_blank_rate): the game measures a frame's time
 // in blanks of that rate (port_d3d_vertical_blank_rate below), while the video mode keeps reporting 60 Hz.
+#ifdef HALO3_MACHO
+//
+// The clock on macOS: when the blank rate divides the display's refresh (60 Hz blanks at HALO3_FPS=30 or 60 on a
+// 60 Hz panel; 60 or 120 on a 120 Hz one), every blank is one (or every 2nd, ...) refresh of the display, counted by
+// the window runtime's display link (port_display_refresh_wait). The game's 30 Hz tick (two blanks), Metal's present
+// and the panel then run on one clock: no software timer drifting against the panel, so no frame is shown for one or
+// three refreshes instead of two. The game still counts blanks of the same nominal rate, so its simulation (one tick
+// per two blanks) is unchanged. Any other rate, no display link, or a refresh that does not come within three periods
+// (the display slept): the software clock below, re-anchored at every display blank so it takes over without a jump.
+// HALO3_DISPLAY_CLOCK=0 keeps the software clock.
+const char *decimal_text(unsigned long long value, char (&text)[24])
+{
+    char *at = text + sizeof(text) - 1;
+    *at = 0;
+    do {
+        *--at = (char)('0' + value % 10u);
+        value /= 10u;
+    } while (value != 0 && at > text);
+    return at;
+}
+#endif
 DWORD WINAPI vblank_thread(LPVOID)
 {
     LARGE_INTEGER frequency, now, next;
@@ -2670,9 +2699,42 @@ DWORD WINAPI vblank_thread(LPVOID)
     QueryPerformanceCounter(&next);
     const char *fast_env = getenv("HALO3_FAST_SIM");
     const bool fast_sim = !gpu() && fast_env != 0 && fast_env[0] != '\0' && fast_env[0] != '0';
+#ifdef HALO3_MACHO
+    const bool display_clock = !fast_sim && gpu() && port_display_refresh_hz != 0 && port_display_refresh_wait != 0;
+    unsigned long long refresh_seen = 0;
+    int clock_logged = -1; // the clock last reported: 1 display, 0 software
+    int display_retry = 0;  // blanks of the software clock before the display is asked again (after a timeout)
+#endif
     for (;;) {
         // the rate as it is now: the frame rate cap changes live (Start Menu > Settings, port_vk_frame_rate)
         const LONGLONG rate = fast_sim ? 600ll : (LONGLONG)port_vk_vertical_blank_rate(1);
+#ifdef HALO3_MACHO
+        // refreshes of the display per blank: the blank rate times 1..4 is the refresh (within 1 Hz), else 0
+        const LONGLONG hz = display_clock && rate < 500ll ? (LONGLONG)port_display_refresh_hz() : 0ll;
+        LONGLONG refreshes = 0;
+        for (LONGLONG n = 1; hz != 0 && n <= 4 && refreshes == 0; n++)
+            if (rate * n + 1 >= hz && rate * n <= hz + 1)
+                refreshes = n;
+        if (display_retry > 0)
+            display_retry--;
+        const bool on_display = refreshes != 0 && display_retry == 0 &&
+            port_display_refresh_wait(&refresh_seen, (unsigned int)refreshes, (unsigned int)(3000ll * refreshes / hz + 1)) != 0;
+        if (refreshes != 0 && display_retry == 0 && !on_display)
+            display_retry = (int)rate; // about a second on the software clock, then the display again
+        if (refreshes != 0 && (on_display ? 1 : 0) != clock_logged) {
+            char number[24];
+            port_write_error(on_display ? "d3d device: vertical blank: display clock, "
+                                        : "d3d device: vertical blank: software clock (no display refresh came), ");
+            port_write_error(decimal_text((unsigned long long)rate, number));
+            port_write_error(" Hz blanks on a ");
+            port_write_error(decimal_text((unsigned long long)hz, number));
+            port_write_error(" Hz display\n");
+            clock_logged = on_display ? 1 : 0;
+        }
+        if (on_display) {
+            QueryPerformanceCounter(&next); // the software clock takes over from this blank if the display stops
+        } else
+#endif
         if (rate >= 500ll) {
             Sleep(1); // high-rate callbacks can use a coarse wait without spinning
             QueryPerformanceCounter(&next); // anchor precise pacing here if the cap is enabled again
