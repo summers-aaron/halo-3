@@ -51,7 +51,7 @@ enum port_setting {
     PORT_SETTING_SPLITSCREEN_QUALITY, // [display] splitscreen_quality HALO3_SPLITSCREEN_QUALITY 0 | 1            (live)
     PORT_SETTING_SPLITSCREEN_SYMMETRIC_HUD, // [display] splitscreen_symmetric_hud HALO3_SPLITSCREEN_SYMMETRIC_HUD (live)
     PORT_SETTING_LANGUAGE,      // [display] language       HALO3_LANGUAGE       auto | en | fr | de | es | es-mx | it | pt | ja | ko | zh-tw | zh-cn
-    PORT_SETTING_AUDIO_BACKEND, // [audio]   backend        HALO3_AUDIO_BACKEND  auto | null | pulse | alsa | pipe | wasapi | winmm
+    PORT_SETTING_AUDIO_BACKEND, // [audio]   backend        HALO3_AUDIO_BACKEND  auto | null | pulse | alsa | pipe | wasapi | winmm | coreaudio
     PORT_SETTING_MIC_DEVICE,    // [audio]   microphone     HALO3_MIC_DEVICE     off | default | <device id>      (live)
     PORT_SETTING_LAN,           // [network] lan            HALO3_LAN            1 | 0
     PORT_SETTING_LAN_PORT,      // [network] lan_port       HALO3_LAN_PORT       1..65535

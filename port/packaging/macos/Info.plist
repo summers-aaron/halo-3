@@ -2,12 +2,35 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>io.github.summers-aaron.halo3</string>
-  <key>CFBundleExecutable</key><string>halo3</string>
+  <key>CFBundleExecutable</key><string>Halo3Launcher</string>
   <key>CFBundleName</key><string>Halo 3</string>
+  <key>CFBundleDisplayName</key><string>Halo 3</string>
+  <key>CFBundleIconFile</key><string>@ICON@</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>1</string>
-  <key>CFBundleShortVersionString</key><string>0.1</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleVersion</key><string>@VERSION@</string>
+  <key>CFBundleShortVersionString</key><string>@VERSION@</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.action-games</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Halo 3 uses the microphone for in-game voice chat.</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
+  <!-- Drop a Halo 3 ISO or extracted disc folder on the app icon (Dock, Finder "Open With") to run setup with it.
+       Alternate rank: Halo 3 never becomes the default handler for ISO images or folders. -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Halo 3 Xbox 360 Disc Image</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>public.iso-image</string></array>
+      <key>CFBundleTypeExtensions</key><array><string>iso</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Halo 3 Disc Folder</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>public.folder</string></array>
+    </dict>
+  </array>
 </dict></plist>

@@ -6,6 +6,11 @@
 #include "lan_host.h"
 
 #include <arpa/inet.h>
+#ifdef __APPLE__
+#include <CoreFoundation/CoreFoundation.h>
+#include <Security/SecureTransport.h>
+#include <Security/Security.h>
+#endif
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -236,7 +241,251 @@ void live_host_tcp_close(live_host_socket sock)
         g_lh.close((int)sock);
 }
 
-#ifndef __ANDROID__ // Android supplies live_host_tls_* in live_android.c.
+#if defined(__APPLE__)
+// macOS ships no OpenSSL. TLS over the caller's connected nonblocking socket: Secure Transport (Security.framework),
+// the one Apple TLS API that runs over an existing descriptor (Network.framework and URLSession open their own
+// connections, which would break live.c's reuse probe of the socket). Deprecated since macOS 10.15 but shipped and
+// supported; TLS 1.2 floor.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+
+struct live_host_tls {
+    SSLContextRef ssl;
+    CFArrayRef anchors; // certificates from ca_file, or NULL for the system trust store
+    live_host_socket sock;
+    unsigned int timeout_ms;
+    unsigned long long deadline_us;
+};
+
+// 1 when the socket is ready for events before the operation's deadline, 0 on timeout, -1 on failure.
+static int tls_wait(live_host_tls *tls, short events)
+{
+    struct pollfd p = { (int)tls->sock, events, 0 };
+    for (;;) {
+        unsigned long long now = lan_host_microseconds();
+        if (now >= tls->deadline_us)
+            return 0;
+        int ready = g_lh.poll(&p, 1, (int)((tls->deadline_us - now + 999) / 1000));
+        if (ready >= 0)
+            return ready > 0;
+        if (errno != EINTR)
+            return -1;
+    }
+}
+
+// Reads never wait: Secure Transport reports errSSLWouldBlock and tls_io polls for input.
+static OSStatus tls_read(SSLConnectionRef connection, void *data, size_t *length)
+{
+    live_host_tls *tls = (live_host_tls *)connection;
+    size_t got = 0;
+    OSStatus status = noErr;
+    while (got < *length) {
+        size_t chunk = *length - got;
+        int n = live_host_tcp_recv(tls->sock, (char *)data + got, chunk > 0x40000000u ? 0x40000000 : (int)chunk);
+        if (n > 0) {
+            got += (size_t)n;
+            continue;
+        }
+        status = n == 0 ? errSSLClosedNoNotify : n == LIVE_HOST_WOULD_BLOCK ? errSSLWouldBlock : errSSLClosedAbort;
+        break;
+    }
+    *length = got;
+    return status;
+}
+
+// Writes wait (until the deadline) so Secure Transport never holds a partially written record.
+// MSG_NOSIGNAL sends (live_host_tcp_send) keep SIGPIPE away from the game's handlers.
+static OSStatus tls_write(SSLConnectionRef connection, const void *data, size_t *length)
+{
+    live_host_tls *tls = (live_host_tls *)connection;
+    size_t sent = 0;
+    OSStatus status = noErr;
+    while (sent < *length) {
+        size_t chunk = *length - sent;
+        int n = live_host_tcp_send(tls->sock, (const char *)data + sent, chunk > 0x40000000u ? 0x40000000 : (int)chunk);
+        if (n > 0) {
+            sent += (size_t)n;
+            continue;
+        }
+        if (n == LIVE_HOST_WOULD_BLOCK && tls_wait(tls, POLLOUT) > 0)
+            continue;
+        status = errSSLClosedAbort;
+        break;
+    }
+    *length = sent;
+    return status;
+}
+
+enum { TLS_READ, TLS_WRITE };
+
+static int tls_io(live_host_tls *tls, int operation, void *buffer, int size)
+{
+    tls->deadline_us = lan_host_microseconds() + tls->timeout_ms * 1000ull;
+    for (;;) {
+        size_t done = 0;
+        OSStatus status = operation == TLS_READ ? SSLRead(tls->ssl, buffer, (size_t)size, &done)
+                                                : SSLWrite(tls->ssl, buffer, (size_t)size, &done);
+        if (done > 0)
+            return (int)done;
+        if (status == noErr || status == errSSLClosedGraceful)
+            return 0; // nothing to move, or authenticated close_notify
+        if (status != errSSLWouldBlock)
+            return LIVE_HOST_FAILED;
+        int ready = tls_wait(tls, POLLIN);
+        if (ready <= 0)
+            return ready == 0 ? LIVE_HOST_WOULD_BLOCK : LIVE_HOST_FAILED;
+    }
+}
+
+static OSStatus tls_handshake(live_host_tls *tls)
+{
+    tls->deadline_us = lan_host_microseconds() + tls->timeout_ms * 1000ull;
+    for (;;) {
+        OSStatus status = SSLHandshake(tls->ssl);
+        if (status != errSSLWouldBlock || tls_wait(tls, POLLIN) <= 0)
+            return status;
+    }
+}
+
+// The certificates of a PEM CA bundle (SSL_CERT_FILE / HALO3_TLS_CA_FILE), or NULL.
+static CFArrayRef tls_load_anchors(const char *ca_file)
+{
+    int fd = open(ca_file, O_RDONLY | O_CLOEXEC);
+    struct stat st;
+    if (fd < 0)
+        return 0;
+    CFArrayRef anchors = 0;
+    if (fstat(fd, &st) == 0 && st.st_size > 0 && st.st_size < (64 << 20)) {
+        unsigned int size = (unsigned int)st.st_size;
+        unsigned char *pem = lan_host_pages_alloc(size);
+        unsigned int total = 0;
+        while (pem && total < size) {
+            ssize_t n = read(fd, pem + total, size - total);
+            if (n < 0 && errno == EINTR)
+                continue;
+            if (n <= 0)
+                break;
+            total += (unsigned int)n;
+        }
+        CFDataRef data = pem && total == size ? CFDataCreate(0, pem, (CFIndex)size) : 0;
+        SecExternalFormat format = kSecFormatPEMSequence;
+        SecExternalItemType type = kSecItemTypeCertificate;
+        CFArrayRef items = 0;
+        if (data && SecItemImport(data, 0, &format, &type, 0, 0, 0, &items) == errSecSuccess && items) {
+            CFMutableArrayRef certificates = CFArrayCreateMutable(0, 0, &kCFTypeArrayCallBacks);
+            for (CFIndex i = 0; certificates && i < CFArrayGetCount(items); i++) {
+                CFTypeRef item = CFArrayGetValueAtIndex(items, i);
+                if (CFGetTypeID(item) == SecCertificateGetTypeID())
+                    CFArrayAppendValue(certificates, item);
+            }
+            if (certificates && CFArrayGetCount(certificates) > 0)
+                anchors = certificates;
+            else if (certificates)
+                CFRelease(certificates);
+        }
+        if (items)
+            CFRelease(items);
+        if (data)
+            CFRelease(data);
+        if (pem)
+            lan_host_pages_free(pem, size);
+    }
+    g_lh.resolved ? g_lh.close(fd) : close(fd);
+    return anchors;
+}
+
+// Server identity for host (a DNS name or an IPv4 literal matched against iPAddress SANs), trusted by the
+// system store or, with ca_file, by its certificates only.
+static int tls_verify(live_host_tls *tls, const char *host)
+{
+    SecTrustRef trust = 0;
+    if (SSLCopyPeerTrust(tls->ssl, &trust) != noErr || !trust)
+        return 0;
+    CFStringRef name = CFStringCreateWithCString(0, host, kCFStringEncodingUTF8);
+    SecPolicyRef policy = name ? SecPolicyCreateSSL(true, name) : 0;
+    int ok = policy && SecTrustSetPolicies(trust, policy) == errSecSuccess &&
+        (!tls->anchors || SecTrustSetAnchorCertificates(trust, tls->anchors) == errSecSuccess) &&
+        SecTrustEvaluateWithError(trust, 0);
+    if (policy)
+        CFRelease(policy);
+    if (name)
+        CFRelease(name);
+    CFRelease(trust);
+    return ok;
+}
+
+const char *live_host_tls_connect(live_host_socket sock, const char *host, const char *ca_file,
+    unsigned int timeout_ms, live_host_tls **out)
+{
+    *out = 0;
+    CFArrayRef anchors = 0;
+    if (ca_file && !(anchors = tls_load_anchors(ca_file)))
+        return "live: HTTPS could not initialize the trusted CA store";
+    SSLContextRef ssl = SSLCreateContext(0, kSSLClientSide, kSSLStreamType);
+    live_host_tls *tls = ssl ? lan_host_pages_alloc(sizeof(*tls)) : 0;
+    if (!tls) {
+        if (ssl)
+            CFRelease(ssl);
+        if (anchors)
+            CFRelease(anchors);
+        return ssl ? "live: HTTPS out of memory" : "live: HTTPS could not initialize Secure Transport";
+    }
+    tls->ssl = ssl;
+    tls->anchors = anchors;
+    tls->sock = sock;
+    tls->timeout_ms = timeout_ms;
+    // IP literals use the certificate's iPAddress SAN and are never sent as an SNI hostname.
+    // Secure Transport's own evaluation is replaced by tls_verify (break on server auth).
+    struct in_addr ip;
+    const char *error = "live: HTTPS TLS handshake failed";
+    if (SSLSetIOFuncs(ssl, tls_read, tls_write) == noErr && SSLSetConnection(ssl, tls) == noErr &&
+        SSLSetProtocolVersionMin(ssl, kTLSProtocol12) == noErr &&
+        SSLSetSessionOption(ssl, kSSLSessionOptionBreakOnServerAuth, true) == noErr &&
+        (inet_pton(AF_INET, host, &ip) == 1 || SSLSetPeerDomainName(ssl, host, strlen(host)) == noErr)) {
+        OSStatus status = tls_handshake(tls);
+        if (status == errSSLPeerAuthCompleted) {
+            if (tls_verify(tls, host))
+                status = tls_handshake(tls);
+            else
+                error = "live: HTTPS certificate or hostname verification failed";
+        }
+        if (status == noErr) {
+            *out = tls;
+            return 0;
+        }
+    }
+    live_host_tls_close(tls);
+    return error;
+}
+
+int live_host_tls_send(live_host_tls *tls, const void *data, int size)
+{
+    return tls_io(tls, TLS_WRITE, (void *)data, size);
+}
+
+int live_host_tls_recv(live_host_tls *tls, void *buffer, int size)
+{
+    return tls_io(tls, TLS_READ, buffer, size);
+}
+
+int live_host_tls_pending(live_host_tls *tls)
+{
+    size_t buffered = 0;
+    return SSLGetBufferedReadSize(tls->ssl, &buffered) == noErr && buffered > 0;
+}
+
+// Like the OpenSSL provider, no close_notify is sent: the caller closes the socket next.
+void live_host_tls_close(live_host_tls *tls)
+{
+    CFRelease(tls->ssl);
+    if (tls->anchors)
+        CFRelease(tls->anchors);
+    lan_host_pages_free(tls, sizeof(*tls));
+}
+
+#pragma clang diagnostic pop
+
+#elif !defined(__ANDROID__) // Android supplies live_host_tls_* in live_android.c.
 // Public OpenSSL 1.1/3 ABI. The release build needs neither OpenSSL headers nor link libraries.
 typedef struct ssl_st SSL;
 typedef struct ssl_ctx_st SSL_CTX;

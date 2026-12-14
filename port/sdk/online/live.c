@@ -9,6 +9,9 @@
 #ifdef __ANDROID__
 #include "../runtime/platform_android.h"
 #endif
+#ifdef __APPLE__
+#include "../kernel/storage.h"
+#endif
 
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -799,6 +802,19 @@ static void live_configure(void)
         if (base && base[0]) {
             sb_str(&dp, base);
             sb_str(&dp, "\\halo3");
+        }
+#elif defined(__APPLE__)
+        // The game's data directory (port/sdk/kernel/storage.h: ~/Library/Application Support/Halo3, created when
+        // missing), beside the profiles and the cache drives. Nothing creates the XDG path below on macOS.
+        char file[PORT_STORAGE_PATH];
+        if (port_storage_data_file("live_account.json", file)) {
+            unsigned int dir_len = str_len(file);
+            while (dir_len > 0 && file[dir_len - 1] != '/')
+                dir_len--;
+            if (dir_len > 1)
+                dir_len--; // the separator before the file name
+            file[dir_len] = 0;
+            sb_str(&dp, file);
         }
 #else
         const char *xdg = lan_host_getenv("XDG_DATA_HOME");

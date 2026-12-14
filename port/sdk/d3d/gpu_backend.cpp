@@ -105,6 +105,11 @@ uint32_t vulkan_gpu_gather_depth(s_gpu_backend *gpu, s_gpu_image *source, s_gpu_
 uint32_t gpu_cmd_gather_depth(s_gpu_backend *gpu, s_gpu_image *source, s_gpu_image *destination,
                               s_gpu_buffer *parameters, uint32_t offset, uint32_t width, uint32_t height)
 {
+#if defined(__APPLE__)
+    // Vulkan's compute gather only; other backends (Metal) take the frontend's rectangle copies (0)
+    if (gpu == 0 || gpu->caps.kind != k_gpu_backend_vulkan)
+        return 0;
+#endif
     return vulkan_gpu_gather_depth(gpu, source, destination, parameters, offset, width, height);
 }
 #endif

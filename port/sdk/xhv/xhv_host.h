@@ -1,6 +1,7 @@
 // port/sdk/xhv (host code): what the voice runtime (xhv_voice.c) needs from the host, one implementation per host:
 // xhv_capture_linux.c (PulseAudio / PipeWire through libpulse-simple.so.0, else ALSA through libasound.so.2, both
-// loaded at run time) and xhv_capture_windows.c (winmm's waveIn, loaded at run time). No link-time dependencies.
+// loaded at run time; on macOS Core Audio's AUHAL instead) and xhv_capture_windows.c (winmm's waveIn, loaded at run
+// time). No link-time dependencies beyond the macOS system frameworks.
 #ifndef PORT_XHV_HOST_H
 #define PORT_XHV_HOST_H
 
@@ -37,7 +38,7 @@ unsigned xhv_host_mic_device(char *out, unsigned capacity);
 unsigned xhv_host_capture_devices(xhv_capture_device *out, unsigned capacity);
 
 // Opens the requested microphone (`device_id` NULL, "" or "default" = system default), 16 kHz mono 16-bit.
-// Returns 1 and the backend's name ("pulse", "alsa", "winmm") when it opened; 0 when none opened (logged).
+// Returns 1 and the backend's name ("pulse", "alsa", "coreaudio", "winmm") when it opened; 0 when none opened (logged).
 int xhv_host_capture_open(const char *device_id, const char **backend);
 // Blocks until `samples` samples were read (the device paces the capture thread), or about 100 ms passed with none
 // (returns 0: the caller checks whether to stop and calls again). Returns -1 when the device failed.

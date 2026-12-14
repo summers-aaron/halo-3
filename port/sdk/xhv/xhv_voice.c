@@ -105,6 +105,10 @@ static int host_audio_allowed(void)
     const char *backend = xhv_host_getenv("HALO3_AUDIO_BACKEND");
     if (backend == 0 || *backend == 0)
         return 1;
+#ifdef __APPLE__
+    if (text_equals(backend, "coreaudio")) // audio_macos.c's backend
+        return 1;
+#endif
     return text_equals(backend, "pulse") || text_equals(backend, "alsa") || text_equals(backend, "pipe") ||
            text_equals(backend, "wasapi") || text_equals(backend, "winmm") || text_equals(backend, "auto");
 }
