@@ -127,7 +127,7 @@ macos)
     "$macho_ld" -arch arm64 -platform_version macos "$minimum" "$sdk_version" -syslibroot "$sdk" \
       -pie -o "$output" -filelist "$objects" "$@" -lSystem -lobjc -lc++ -lz \
       -framework Cocoa -framework QuartzCore -framework Metal -framework CoreGraphics -framework CoreText \
-      -framework GameController -framework CoreHaptics -framework AudioUnit -framework AudioToolbox -framework CoreAudio
+      -framework GameController -framework CoreHaptics -framework AudioUnit -framework AudioToolbox -framework CoreAudio -framework Security
   }
   sdk_version=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["Version"])' "$sdk/SDKSettings.json")
   trial_flags=(--error-limit=0)
@@ -222,7 +222,7 @@ linux|android)
 esac
 
 # 1. Trial link.
-link "$out/trial" "${trial_flags[@]}" > "$out/trial.log" 2>&1 || true
+link "$out/trial" ${trial_flags[@]+"${trial_flags[@]}"} > "$out/trial.log" 2>&1 || true
 sed -n 's/^.*undefined symbol: //p' "$out/trial.log" | sort -u > "$out/undefined.txt"
 echo "link-stage1: $(wc -l < "$out/undefined.txt") undefined symbols"
 
@@ -267,7 +267,7 @@ awk -F'\t' '$1 == "data" { print $2 }' "$out/stubs.tsv" > "$out/data-stubs.txt"
 "$build/tools/datagen" survey "$out/data-stubs.txt" "$retail" "$port/.." > "$out/retail-data.tsv" 2> "$out/retail-data.log"
 "$stubgen" "$format" "$out/undefined.txt" "$out/relocs.txt" "$owners" "$out/defined.txt" "$out/aliases.ld" "$out/stubs.tsv" \
   "$out/retail-data.tsv" > "$out/stubs.s"
-"${stub_compiler:-clang}" --target="$stub_target" "${stub_args[@]}" -c "$out/stubs.s" -o "$stubs"
+"${stub_compiler:-clang}" --target="$stub_target" ${stub_args[@]+"${stub_args[@]}"} -c "$out/stubs.s" -o "$stubs"
 
 # 3. Final link.
 if [ "$target" = linux ] || [ "$target" = android ]; then
@@ -277,7 +277,7 @@ elif [ "$target" = macos ]; then
   while read -r target_name alias; do
     alias_flags+=(-alias "$target_name" "$alias")
   done < "$out/aliases.ld"
-  link "$exe" "$stubs" "${alias_flags[@]}" -map "$out/halo3.map" > "$out/link.log" 2>&1 || { tail -20 "$out/link.log"; exit 1; }
+  link "$exe" "$stubs" ${alias_flags[@]+"${alias_flags[@]}"} -map "$out/halo3.map" > "$out/link.log" 2>&1 || { tail -20 "$out/link.log"; exit 1; }
 else
   link "$exe" "$stubs" /map:"$out/halo3.map" > "$out/link.log" 2>&1 || { tail -20 "$out/link.log"; exit 1; }
 fi
