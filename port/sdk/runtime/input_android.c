@@ -74,6 +74,15 @@ static unsigned char trigger(float v)
     return (unsigned char)(v * 255.0f);
 }
 
+// The larger of a trigger's standard axis and its alternative: some controllers (the AYN Thor/Odin, many racing
+// pads) report L2/R2 only as AXIS_BRAKE/AXIS_GAS. NaN reads as the other axis.
+static float trigger_axis(const AInputEvent *event, int32_t axis, int32_t alternative)
+{
+    const float a = AMotionEvent_getAxisValue(event, axis, 0);
+    const float b = AMotionEvent_getAxisValue(event, alternative, 0);
+    return a > b || b != b ? a : b;
+}
+
 static int gamepad_event(AInputEvent *event, int type)
 {
     int32_t key = type == AINPUT_EVENT_TYPE_KEY ? AKeyEvent_getKeyCode(event) : AKEYCODE_UNKNOWN;
@@ -98,8 +107,8 @@ static int gamepad_event(AInputEvent *event, int type)
             pad->state.thumb_ly = stick(-AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_Y, 0));
             pad->state.thumb_rx = stick(AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_Z, 0));
             pad->state.thumb_ry = stick(-AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_RZ, 0));
-            pad->left_trigger = trigger(AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_LTRIGGER, 0));
-            pad->right_trigger = trigger(AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_RTRIGGER, 0));
+            pad->left_trigger = trigger(trigger_axis(event, AMOTION_EVENT_AXIS_LTRIGGER, AMOTION_EVENT_AXIS_BRAKE));
+            pad->right_trigger = trigger(trigger_axis(event, AMOTION_EVENT_AXIS_RTRIGGER, AMOTION_EVENT_AXIS_GAS));
         }
         pad->state.buttons = pad->keys | pad->hat;
         pad->state.left_trigger = pad->left_trigger_key ? 255 : pad->left_trigger;
