@@ -8,7 +8,10 @@
 void *port_vk_load_library(void)
 {
 #ifdef __ANDROID__
-    return dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
+    // libhalo3_vulkan.so (port/packaging/android/vulkan_driver.cpp) loads the launcher's custom driver, if any,
+    // and otherwise forwards to the system loader.
+    void *library = dlopen("libhalo3_vulkan.so", RTLD_NOW | RTLD_LOCAL);
+    return library != 0 ? library : dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
 #elif defined(__APPLE__)
     return dlopen("libvulkan.1.dylib", RTLD_NOW | RTLD_LOCAL);
 #else

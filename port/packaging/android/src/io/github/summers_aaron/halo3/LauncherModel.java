@@ -234,7 +234,8 @@ final class LauncherModel {
                 updates.bundleHdMapIcons(data, Updates.SILENT);
                 updates.bundleNavmeshes(data, Updates.SILENT);
                 String file = pack.getAbsolutePath(), dir = data.getAbsolutePath();
-                String content = root.getAbsolutePath(), apk = app.getApplicationInfo().sourceDir;
+                // The stamp follows the selected GPU driver too, so a driver switch re-optimizes shaders.
+                String content = root.getAbsolutePath(), apk = GpuDrivers.stampPath(app, app.getApplicationInfo().sourceDir);
                 long stamp = PipelinePrewarm.probe(file, dir, content, apk);
                 if (stamp != 0) {
                     main.post(() -> {
