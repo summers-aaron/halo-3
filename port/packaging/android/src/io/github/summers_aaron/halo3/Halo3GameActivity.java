@@ -17,6 +17,8 @@ public final class Halo3GameActivity extends NativeActivity {
         // launcher just verified, including automatic pack selection and relative INI paths.
         // The custom Vulkan driver selection, before libhalo3 opens Vulkan (vulkan_driver.cpp).
         GpuDrivers.applyToProcess(this);
+        // The chosen console region, before the Android-locale defaults below (which do not overwrite).
+        GameLocale.applyToProcess(this);
         String pack = getIntent().getStringExtra("shaderPack");
         String data = getIntent().getStringExtra("userData");
         try {

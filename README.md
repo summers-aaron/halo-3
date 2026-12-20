@@ -52,6 +52,8 @@ Download `Halo3-Android-arm64.apk` from the [releases page](https://github.com/s
 
 **GPU driver:** the launcher's **GPU Driver** card switches between the system Vulkan driver and custom Adreno drivers (Turnip/Mesa or Qualcomm packages in the adrenotools `.zip` format, as used by Android emulators), loaded through [libadrenotools](https://github.com/bylaws/libadrenotools). Import a `.zip` from the card, or copy it to `Android/data/io.github.summers_aaron.halo3/files/gpu_drivers/`. Shaders are re-optimized after a switch. If a custom driver fails to start, the game falls back to the system driver and the card says so.
 
+**Language & Region:** the launcher's **Language & Region** card sets the game language (the same `[display] language` setting as Settings, limited to the languages in your game files) and the console region the game reports (for example Europe · France). Both default to the Android system locale.
+
 ## Configuration & Controls
 
 Settings save automatically to `halo3.ini` under `~/.config/halo3/` on Linux, `%APPDATA%\Halo3\` on Windows, or beside the executable in portable mode. Open **Start Menu > Settings** in-game with `F1` in menus, `Esc` in play, or `Home` / `` ` `` for the Guide.
