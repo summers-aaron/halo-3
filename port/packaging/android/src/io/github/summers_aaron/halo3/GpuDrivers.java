@@ -143,7 +143,7 @@ final class GpuDrivers {
         }
     }
 
-    // ---- Launcher card (Halo3LauncherActivity.gpuDriverCard) -----------------------------------------
+    // ---- Settings row (DeviceSettings) -------------------------------------------------------------
 
     static String summary(Context c) {
         Driver d = selected(c);
@@ -184,12 +184,14 @@ final class GpuDrivers {
         } catch (IOException e) { return null; }
     }
 
-    private static void refresh(Activity a) {
-        if (a instanceof LauncherModel.Listener && !a.isFinishing() && !a.isDestroyed())
-            ((LauncherModel.Listener)a).changed(false);
+    // changed: told when the selection changes (the launcher's own screen is refreshed too).
+    private static void refresh(Activity a, Runnable changed) {
+        if (a.isFinishing() || a.isDestroyed()) return;
+        if (changed != null) changed.run();
+        if (a instanceof LauncherModel.Listener) ((LauncherModel.Listener)a).changed(false);
     }
 
-    static void openMenu(Activity a) {
+    static void openMenu(Activity a, Runnable changed) {
         File inbox = inbox(a);
         List<File> pending = new ArrayList<>();
         if (inbox != null) {
@@ -197,7 +199,7 @@ final class GpuDrivers {
             File[] zips = inbox.listFiles((dir, name) -> name.toLowerCase(Locale.ROOT).endsWith(".zip"));
             if (zips != null) for (File zip : zips) if (!new File(root(a), idFor(zip.getName())).isDirectory()) pending.add(zip);
         }
-        if (pending.isEmpty()) { showMenu(a); return; }
+        if (pending.isEmpty()) { showMenu(a, changed); return; }
         runWithProgress(a, "Installing " + pending.size() + " GPU driver" + (pending.size() == 1 ? "" : "s") + "…", () -> {
             StringBuilder errors = new StringBuilder();
             for (File zip : pending) {
@@ -207,11 +209,11 @@ final class GpuDrivers {
             return errors.toString();
         }, errors -> {
             if (!errors.isEmpty()) error(a, errors.trim());
-            showMenu(a);
+            showMenu(a, changed);
         });
     }
 
-    private static void showMenu(Activity a) {
+    private static void showMenu(Activity a, Runnable changed) {
         List<Driver> drivers = installed(a);
         Driver current = selected(a);
         String[] items = new String[drivers.size() + 1];
@@ -234,18 +236,18 @@ final class GpuDrivers {
                         Toast.makeText(a, shortName(choice) +
                                 " selected. Shaders are re-optimized on the next Play.", Toast.LENGTH_LONG).show();
                     } catch (IOException e) { error(a, "Could not save the selection: " + e.getMessage()); }
-                    refresh(a);
+                    refresh(a, changed);
                 })
                 .setNeutralButton("Import .zip…", (d, w) -> {
                     try { a.startActivity(new Intent(a, GpuDriverImportActivity.class)); }
                     catch (ActivityNotFoundException e) { error(a, "Could not open the driver importer."); }
                 })
                 .setNegativeButton("Close", null);
-        if (!drivers.isEmpty()) builder.setPositiveButton("Remove…", (d, w) -> removeMenu(a, drivers));
+        if (!drivers.isEmpty()) builder.setPositiveButton("Remove…", (d, w) -> removeMenu(a, drivers, changed));
         builder.show();
     }
 
-    private static void removeMenu(Activity a, List<Driver> drivers) {
+    private static void removeMenu(Activity a, List<Driver> drivers, Runnable changed) {
         String[] items = new String[drivers.size()];
         for (int i = 0; i < items.length; i++) items[i] = drivers.get(i).label();
         new AlertDialog.Builder(a).setTitle("Remove GPU driver").setItems(items, (dialog, which) -> {
@@ -257,7 +259,7 @@ final class GpuDrivers {
             File[] zips = inbox == null ? null : inbox.listFiles();
             if (zips != null) for (File zip : zips) if (idFor(zip.getName()).equals(d.id)) zip.delete();
             Toast.makeText(a, "Removed " + d.name, Toast.LENGTH_SHORT).show();
-            refresh(a);
+            refresh(a, changed);
         }).setNegativeButton("Cancel", null).show();
     }
 

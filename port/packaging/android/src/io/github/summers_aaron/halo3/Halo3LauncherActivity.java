@@ -349,44 +349,10 @@ public final class Halo3LauncherActivity extends Activity implements LauncherMod
         if (!model.busy && model.prepared) {
             LinearLayout settings = card(secondary, false);
             label(settings, "Settings", 19, TEXT);
-            label(settings, "Display, language and launch preferences", 15, MUTED);
+            label(settings, "Display, language & region, rumble, GPU driver and launch preferences", 15, MUTED);
+            DeviceSettings.addNote(this, settings);
             action(settings, "Open settings", false, this::settings);
-            gpuDriverCard();
-            languageCard();
         }
-    }
-
-    // Game language and console region (GameLocale), under DLC Map Packs.
-    private void languageCard() {
-        int languages;
-        try { languages = discLanguages(model.updates.ini()); }
-        catch (IOException e) { languages = DiscImport.DEFAULT_LANGUAGE_MASK; }
-        final int available = languages;
-        LinearLayout box = card(primary, false);
-        label(box, "Language & Region", 19, TEXT);
-        oneLine(label(box, GameLocale.summary(this, available), 15, MUTED), 2);
-        LinearLayout row = new LinearLayout(this);
-        box.addView(row, new LinearLayout.LayoutParams(-1, -2));
-        action(row, "Language", false, () -> GameLocale.languageMenu(this, available));
-        action(row, "Region", false, () -> GameLocale.regionMenu(this));
-    }
-
-    // Custom Vulkan driver (GpuDrivers): the selection, what the last launch actually ran, and the picker.
-    private void gpuDriverCard() {
-        LinearLayout box = card(secondary, false);
-        label(box, "GPU Driver", 19, TEXT);
-        oneLine(label(box, GpuDrivers.summary(this), 15, MUTED), 1);
-        GpuDrivers.LastLaunch last = GpuDrivers.lastLaunch(this);
-        if (last != null) {
-            TextView note = oneLine(label(box, last.text, last.fallback ? 14 : 13, last.fallback ? GOLD : MUTED), last.fallback ? 3 : 1);
-            note.setPadding(0, dp(last.fallback ? 6 : 4), 0, 0);
-        }
-        action(box, "Change GPU driver", false, () -> GpuDrivers.openMenu(this));
-    }
-    private static TextView oneLine(TextView text, int lines) {
-        text.setMaxLines(lines);
-        text.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        return text;
     }
 
     private String packLabel(File pack) {
@@ -491,6 +457,7 @@ public final class Halo3LauncherActivity extends Activity implements LauncherMod
             }
             String originalLang = curLangLabel;
             Spinner language = choice(form, "Language", curLangLabel, langMap.keySet().toArray(new String[0]));
+            DeviceSettings device = new DeviceSettings(this, form);
             Switch auto = new Switch(this);
             auto.setText("Auto-launch when ready");
             auto.setMinHeight(dp(56));
@@ -542,6 +509,7 @@ public final class Halo3LauncherActivity extends Activity implements LauncherMod
                         }
                     }
                     if (edited) ini.save();
+                    device.save();
                     boolean newFeed = !feed.equals(model.updates.endpoint()) ||
                             prereleases.isChecked() != model.updates.includePrereleases();
                     model.updates.prefs.edit()

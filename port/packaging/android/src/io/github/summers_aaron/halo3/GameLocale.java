@@ -1,41 +1,23 @@
 package io.github.summers_aaron.halo3;
 
-import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.system.Os;
 import android.util.Log;
-import android.widget.Toast;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-// Game language and region (the Xbox console language and country the game reads).
+// Game region (the Xbox console country the game reads, XGetLocale), beside the game language.
 //
-// Language: halo3.ini [display] language, the setting the launcher's Settings dialog also edits (port_config.c,
-// XTLGetLanguage); text, subtitles and voices follow it where the disc has them. Region: the console country (XGetLocale). The port takes it from HALO3_HOST_REGION, which
-// Halo3GameActivity fills from the Android locale unless already set; applyToProcess() sets it first when a
-// region is chosen. The region picks Spain vs Mexico Spanish and is the country the game reports online.
+// Language: halo3.ini [display] language, the Settings dialog's Language row (port_config.c, XTLGetLanguage); text,
+// subtitles and voices follow it where the disc has them. Region: the port takes it from HALO3_HOST_REGION, which
+// Halo3GameActivity fills from the Android locale unless already set; applyToProcess() sets it first when a region
+// is chosen (the Settings dialog's Region row). The region picks Spain vs Mexico Spanish and is the country the game
+// reports online.
 final class GameLocale {
     private static final String TAG = "Halo3Locale";
-
-    // {ini code, e_language bit in the maps, native name, English name}
-    private static final String[][] LANGUAGES = {
-        {"en", "0", "English", "English"},
-        {"fr", "3", "Français", "French"},
-        {"de", "2", "Deutsch", "German"},
-        {"es", "4", "Español (España)", "Spanish, Spain"},
-        {"es-mx", "5", "Español (México)", "Spanish, Mexico"},
-        {"it", "6", "Italiano", "Italian"},
-        {"pt", "10", "Português", "Portuguese"},
-        {"ja", "1", "日本語", "Japanese"},
-        {"ko", "7", "한국어", "Korean"},
-        {"zh-tw", "8", "繁體中文", "Chinese, Traditional"},
-        {"zh-cn", "9", "简体中文", "Chinese, Simplified"},
-        {"pl", "11", "Polski", "Polish"},
-    };
 
     // The Xbox console countries (XC_LOCALE_*), by area.
     private static final String[][] REGIONS = {
@@ -64,12 +46,6 @@ final class GameLocale {
     static String language(Context c) {
         try { return ini(c).get("display", "language", "auto").trim().toLowerCase(Locale.ROOT); }
         catch (IOException e) { return "auto"; }
-    }
-
-    static void setLanguage(Context c, String code) throws IOException {
-        GameIni ini = ini(c);
-        ini.set("display", "language", code);
-        ini.save();
     }
 
     // Two uppercase letters, or null for automatic (the Android locale's country).
@@ -109,109 +85,30 @@ final class GameLocale {
         }
     }
 
-    // ---- labels -----------------------------------------------------------------------------------------
+    // ---- Settings row (DeviceSettings) ------------------------------------------------------------------
 
     private static String[] find(String[][] table, String code) {
         for (String[] row : table) if (row[0].equals(code)) return row;
         return null;
     }
 
-    private static String languageName(String code) {
-        String[] row = find(LANGUAGES, code);
-        return row == null ? code : row[2];
+    // The region choices: null (automatic) then every console country, by area.
+    static List<String> regionCodes() {
+        List<String> codes = new ArrayList<>();
+        codes.add(null);
+        for (String[] row : REGIONS) codes.add(row[0]);
+        return codes;
     }
 
-    private static String regionName(String code) {
+    // "Europe · France"; automatic shows what the Android locale resolves to.
+    static String regionLabel(String code) {
+        if (code == null) return "Auto (" + regionLabel(autoRegion()) + ")";
         String[] row = find(REGIONS, code);
-        return row == null ? code : row[2] + " (" + row[1] + ")";
-    }
-
-    // What "auto" resolves to: the Android locale's language when the game has it, else English.
-    private static String autoLanguage(int available) {
-        Locale loc = Locale.getDefault();
-        String lang = loc.getLanguage(), country = loc.getCountry();
-        String code = lang;
-        if ("zh".equals(lang)) code = "TW".equals(country) || "HK".equals(country) || "MO".equals(country) ? "zh-tw" : "zh-cn";
-        else if ("es".equals(lang) && country.matches("CA|CL|CO|MX|US")) code = "es-mx";
-        String[] row = find(LANGUAGES, code);
-        return row != null && (available & (1 << Integer.parseInt(row[1]))) != 0 ? code : "en";
+        return row == null ? code : row[1] + " · " + row[2];
     }
 
     private static String autoRegion() {
         String country = Locale.getDefault().getCountry();
         return find(REGIONS, country) != null ? country : "US"; // the Xbox default for unlisted countries
-    }
-
-    // ---- launcher UI ------------------------------------------------------------------------------------
-
-    // The card line: "<language>  ·  <country> (<area>)", with what "auto" resolves to.
-    static String summary(Context c, int available) {
-        String lang = language(c), region = region(c);
-        String langText = "auto".equals(lang) ? "Auto (" + languageName(autoLanguage(available)) + ")" : languageName(lang);
-        String regionText = region == null ? "Auto (" + regionName(autoRegion()) + ")" : regionName(region);
-        return langText + "  ·  " + regionText;
-    }
-
-    private static void refresh(Activity a) {
-        if (a instanceof LauncherModel.Listener && !a.isFinishing() && !a.isDestroyed())
-            ((LauncherModel.Listener)a).changed(false);
-    }
-
-    private static void error(Activity a, String text) {
-        new AlertDialog.Builder(a).setTitle("Language & Region").setMessage(text).setPositiveButton("Close", null).show();
-    }
-
-    // available: the languages in the game files (DiscImport.scanMapLanguages bits), as Settings lists them.
-    static void languageMenu(Activity a, int available) {
-        String current = language(a);
-        List<String> codes = new ArrayList<>();
-        List<String> items = new ArrayList<>();
-        codes.add("auto");
-        items.add("Auto: system language\n" + languageName(autoLanguage(available)));
-        for (String[] row : LANGUAGES) {
-            if ((available & (1 << Integer.parseInt(row[1]))) == 0 && !row[0].equals(current)) continue;
-            codes.add(row[0]);
-            items.add(row[2] + (row[2].equals(row[3]) ? "" : "\n" + row[3]));
-        }
-        int checked = Math.max(0, codes.indexOf(current));
-        new AlertDialog.Builder(a).setTitle("Game language")
-                .setSingleChoiceItems(items.toArray(new String[0]), checked, (dialog, which) -> {
-                    dialog.dismiss();
-                    String code = codes.get(which);
-                    if (code.equals(current)) return;
-                    try {
-                        setLanguage(a, code);
-                        Toast.makeText(a, "Game language: " + ("auto".equals(code) ? "automatic" : languageName(code)) +
-                                ". Applies on the next Play.", Toast.LENGTH_LONG).show();
-                    } catch (IOException e) { error(a, "Could not save halo3.ini: " + e.getMessage()); }
-                    refresh(a);
-                })
-                .setNegativeButton("Close", null).show();
-    }
-
-    static void regionMenu(Activity a) {
-        String current = region(a);
-        List<String> codes = new ArrayList<>();
-        List<String> items = new ArrayList<>();
-        codes.add(null);
-        items.add("Auto: system region\n" + regionName(autoRegion()));
-        for (String[] row : REGIONS) {
-            codes.add(row[0]);
-            items.add(row[1] + " · " + row[2]);
-        }
-        int checked = Math.max(0, codes.indexOf(current));
-        new AlertDialog.Builder(a).setTitle("Game region")
-                .setSingleChoiceItems(items.toArray(new String[0]), checked, (dialog, which) -> {
-                    dialog.dismiss();
-                    String code = codes.get(which);
-                    if (code == null ? current == null : code.equals(current)) return;
-                    try {
-                        setRegion(a, code);
-                        Toast.makeText(a, "Game region: " + (code == null ? "automatic" : regionName(code)) +
-                                ". Applies on the next Play.", Toast.LENGTH_LONG).show();
-                    } catch (IOException e) { error(a, "Could not save the region: " + e.getMessage()); }
-                    refresh(a);
-                })
-                .setNegativeButton("Close", null).show();
     }
 }

@@ -50,9 +50,11 @@ Download `Halo3-Setup.exe` or `Halo3-Windows-Portable.zip` from the [releases pa
 
 Download `Halo3-Android-arm64.apk` from the [releases page](https://github.com/summers-aaron/halo-3/releases), install it, and import your retail disc in the setup screen.
 
-**GPU driver:** the launcher's **GPU Driver** card switches between the system Vulkan driver and custom Adreno drivers (Turnip/Mesa or Qualcomm packages in the adrenotools `.zip` format, as used by Android emulators), loaded through [libadrenotools](https://github.com/bylaws/libadrenotools). Import a `.zip` from the card, or copy it to `Android/data/io.github.summers_aaron.halo3/files/gpu_drivers/`. Shaders are re-optimized after a switch. If a custom driver fails to start, the game falls back to the system driver and the card says so.
+**GPU driver:** **Settings → GPU driver** switches between the system Vulkan driver and custom Adreno drivers (Turnip/Mesa or Qualcomm packages in the adrenotools `.zip` format, as used by Android emulators), loaded through [libadrenotools](https://github.com/bylaws/libadrenotools). Import a `.zip` from the driver picker, or copy it to `Android/data/io.github.summers_aaron.halo3/files/gpu_drivers/`. Shaders are re-optimized after a switch. If a custom driver fails to start, the game falls back to the system driver and the Settings card says so.
 
-**Language & Region:** the launcher's **Language & Region** card sets the game language (the same `[display] language` setting as Settings, limited to the languages in your game files) and the console region the game reports (for example Europe · France). Both default to the Android system locale.
+**Language & Region:** **Settings → Language** sets the game language (limited to the languages in your game files) and **Settings → Region** the console region the game reports (for example Europe · France). Both default to the Android system locale.
+
+**Rumble:** controllers with a vibration motor rumble, including the built-in controls of handhelds such as the AYN Thor. **Settings → Controller rumble** scales it from off to 200% (the controller pulses as you move the slider); the game's own Controller Rumble setting still turns it off.
 
 ## Configuration & Controls
 
