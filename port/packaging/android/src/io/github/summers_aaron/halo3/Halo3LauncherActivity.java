@@ -351,7 +351,26 @@ public final class Halo3LauncherActivity extends Activity implements LauncherMod
             label(settings, "Settings", 19, TEXT);
             label(settings, "Display, language and launch preferences", 15, MUTED);
             action(settings, "Open settings", false, this::settings);
+            gpuDriverCard();
         }
+    }
+
+    // Custom Vulkan driver (GpuDrivers): the selection, what the last launch actually ran, and the picker.
+    private void gpuDriverCard() {
+        LinearLayout box = card(secondary, false);
+        label(box, "GPU Driver", 19, TEXT);
+        oneLine(label(box, GpuDrivers.summary(this), 15, MUTED), 1);
+        GpuDrivers.LastLaunch last = GpuDrivers.lastLaunch(this);
+        if (last != null) {
+            TextView note = oneLine(label(box, last.text, last.fallback ? 14 : 13, last.fallback ? GOLD : MUTED), last.fallback ? 3 : 1);
+            note.setPadding(0, dp(last.fallback ? 6 : 4), 0, 0);
+        }
+        action(box, "Change GPU driver", false, () -> GpuDrivers.openMenu(this));
+    }
+    private static TextView oneLine(TextView text, int lines) {
+        text.setMaxLines(lines);
+        text.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        return text;
     }
 
     private String packLabel(File pack) {

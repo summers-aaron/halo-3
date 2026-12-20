@@ -134,10 +134,14 @@ sources=("$here"/src/io/github/summers_aaron/halo3/*.java "$stage"/generated/io/
 "$jdk/bin/jar" -J-Djava.io.tmpdir="$TMPDIR" cf "$stage/classes.jar" -C "$stage/classes" .
 "$tools/d8" -JDjava.io.tmpdir="$TMPDIR" --release --lib "$platform" --min-api "$minimum_api" \
   --output "$stage/dex" "$stage/classes.jar"
-"$strip" --strip-unneeded -o "$stage/lib/arm64-v8a/libhalo3.so" "$build/libhalo3.so"
-"$strip" --strip-unneeded -o "$stage/lib/arm64-v8a/libhalo3_settings.so" "$build/libhalo3_settings.so"
+# libhalo3_vulkan.so and the libadrenotools hooks load custom Vulkan drivers (vulkan_driver.cmake).
+native_libs=(libhalo3.so libhalo3_settings.so libhalo3_vulkan.so
+             libhook_impl.so libmain_hook.so libfile_redirect_hook.so libgsl_alloc_hook.so)
+for lib in "${native_libs[@]}"; do
+  "$strip" --strip-unneeded -o "$stage/lib/arm64-v8a/$lib" "$build/$lib"
+done
 (cd "$stage/dex" && zip -q ../unsigned.apk classes.dex)
-(cd "$stage" && zip -q -0 unsigned.apk lib/arm64-v8a/libhalo3{,_settings}.so)
+(cd "$stage" && zip -q -0 unsigned.apk "${native_libs[@]/#/lib/arm64-v8a/}")
 "$tools/zipalign" -f -P 16 4 "$stage/unsigned.apk" "$stage/aligned.apk"
 "$tools/apksigner" sign "${signing[@]}" --v4-signing-enabled false --out "$stage/signed.apk" "$stage/aligned.apk"
 "$tools/apksigner" verify "$stage/signed.apk"

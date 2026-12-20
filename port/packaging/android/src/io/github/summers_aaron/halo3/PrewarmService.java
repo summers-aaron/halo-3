@@ -45,6 +45,8 @@ public final class PrewarmService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        // Pipelines are compiled with the driver the game will run (vulkan_driver.cpp).
+        GpuDrivers.applyToProcess(this);
         ipcThread = new HandlerThread("halo3-prewarm-ipc");
         ipcThread.start();
         ipcHandler = new Handler(ipcThread.getLooper(), msg -> {

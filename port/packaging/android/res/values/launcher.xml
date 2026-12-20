@@ -9,4 +9,11 @@
         <item name="android:statusBarColor">@color/navy</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
+    <!-- GpuDriverImportActivity: only the system file picker and Material dialogs show. -->
+    <style name="GpuImportTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:colorAccent">#91D7EB</item>
+    </style>
 </resources>

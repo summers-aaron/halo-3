@@ -15,6 +15,8 @@ public final class Halo3GameActivity extends NativeActivity {
     @Override protected void onCreate(Bundle state) {
         // NativeActivity starts its game thread in super.onCreate. Pin the same inputs the
         // launcher just verified, including automatic pack selection and relative INI paths.
+        // The custom Vulkan driver selection, before libhalo3 opens Vulkan (vulkan_driver.cpp).
+        GpuDrivers.applyToProcess(this);
         String pack = getIntent().getStringExtra("shaderPack");
         String data = getIntent().getStringExtra("userData");
         try {
