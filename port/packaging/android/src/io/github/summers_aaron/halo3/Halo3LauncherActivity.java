@@ -349,7 +349,8 @@ public final class Halo3LauncherActivity extends Activity implements LauncherMod
         if (!model.busy && model.prepared) {
             LinearLayout settings = card(secondary, false);
             label(settings, "Settings", 19, TEXT);
-            label(settings, "Display, language and launch preferences", 15, MUTED);
+            label(settings, "Display, language & region, rumble, GPU driver and launch preferences", 15, MUTED);
+            DeviceSettings.addNote(this, settings);
             action(settings, "Open settings", false, this::settings);
         }
     }
@@ -436,11 +437,7 @@ public final class Halo3LauncherActivity extends Activity implements LauncherMod
                     sizes.labels.values().toArray(new String[0]));
             Spinner fps = choice(form, "FPS cap", snapshot.get("display", "fps_cap", "60"), "60", "120");
             Spinner shadow = choice(form, "Shadow resolution", snapshot.get("display", "shadow_resolution", "512"), "512", "1024");
-            String mapsDirCfg = snapshot.get("paths", "maps_dir", "");
-            File discDir = mapsDirCfg.isEmpty() ? model.root : resolve(mapsDirCfg);
-            if (!mapsDirCfg.isEmpty() && new File(discDir, "mainmenu.map").isFile() && !new File(discDir, "maps").isDirectory())
-                discDir = discDir.getParentFile();
-            int langMask = DiscImport.scanMapLanguages(new File(discDir, "maps/mainmenu.map"));
+            int langMask = discLanguages(snapshot);
             Map<String, String> langMap = new LinkedHashMap<>();
             langMap.put("Auto (System)", "auto");
             String[][] allLangs = {
@@ -460,6 +457,7 @@ public final class Halo3LauncherActivity extends Activity implements LauncherMod
             }
             String originalLang = curLangLabel;
             Spinner language = choice(form, "Language", curLangLabel, langMap.keySet().toArray(new String[0]));
+            DeviceSettings device = new DeviceSettings(this, form);
             Switch auto = new Switch(this);
             auto.setText("Auto-launch when ready");
             auto.setMinHeight(dp(56));
@@ -511,6 +509,7 @@ public final class Halo3LauncherActivity extends Activity implements LauncherMod
                         }
                     }
                     if (edited) ini.save();
+                    device.save();
                     boolean newFeed = !feed.equals(model.updates.endpoint()) ||
                             prereleases.isChecked() != model.updates.includePrereleases();
                     model.updates.prefs.edit()
@@ -524,6 +523,14 @@ public final class Halo3LauncherActivity extends Activity implements LauncherMod
                 } catch (IOException e) { showError(LauncherModel.error(e)); }
             });
         } catch (IOException e) { showError(LauncherModel.error(e)); }
+    }
+    // The languages in the imported game files (DiscImport.scanMapLanguages bits).
+    private int discLanguages(GameIni snapshot) {
+        String mapsDirCfg = snapshot.get("paths", "maps_dir", "");
+        File discDir = mapsDirCfg.isEmpty() ? model.root : resolve(mapsDirCfg);
+        if (!mapsDirCfg.isEmpty() && new File(discDir, "mainmenu.map").isFile() && !new File(discDir, "maps").isDirectory())
+            discDir = discDir.getParentFile();
+        return DiscImport.scanMapLanguages(new File(discDir, "maps/mainmenu.map"));
     }
     private boolean applyChoice(GameIni ini, GameIni before, String key, Spinner spinner, String fallback) {
         String value = spinner.getSelectedItem().toString();

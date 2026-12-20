@@ -275,6 +275,7 @@ void android_main(struct android_app *app)
     g_content_directory = app->activity->externalDataPath;
     g_assets = app->activity->assetManager;
     live_android_init(app->activity);
+    port_android_input_init(app->activity);
     app->onAppCmd = app_command;
     app->onInputEvent = input_event;
     while (!app->destroyRequested) {

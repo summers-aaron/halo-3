@@ -50,6 +50,12 @@ Download `Halo3-Setup.exe` or `Halo3-Windows-Portable.zip` from the [releases pa
 
 Download `Halo3-Android-arm64.apk` from the [releases page](https://github.com/summers-aaron/halo-3/releases), install it, and import your retail disc in the setup screen.
 
+**GPU driver:** **Settings → GPU driver** switches between the system Vulkan driver and custom Adreno drivers (Turnip/Mesa or Qualcomm packages in the adrenotools `.zip` format, as used by Android emulators), loaded through [libadrenotools](https://github.com/bylaws/libadrenotools). Import a `.zip` from the driver picker, or copy it to `Android/data/io.github.summers_aaron.halo3/files/gpu_drivers/`. Shaders are re-optimized after a switch. If a custom driver fails to start, the game falls back to the system driver and the Settings card says so.
+
+**Language & Region:** **Settings → Language** sets the game language (limited to the languages in your game files) and **Settings → Region** the console region the game reports (for example Europe · France). Both default to the Android system locale.
+
+**Rumble:** controllers with a vibration motor rumble, including the built-in controls of handhelds such as the AYN Thor. **Settings → Controller rumble** scales it from off to 200% (the controller pulses as you move the slider); the game's own Controller Rumble setting still turns it off.
+
 ## Configuration & Controls
 
 Settings save automatically to `halo3.ini` under `~/.config/halo3/` on Linux, `%APPDATA%\Halo3\` on Windows, or beside the executable in portable mode. Open **Start Menu > Settings** in-game with `F1` in menus, `Esc` in play, or `Home` / `` ` `` for the Guide.
@@ -119,7 +125,7 @@ Android and macOS cross-toolchains live in `port/build/toolchains/` with packagi
 | Path | Description |
 |---|---|
 | `source/` | Halo 3 Blam! engine and game C++ source (`.h` and `.cpp` organized by subsystem) |
-| `third_party/` | Middleware and console libraries (`havok`, `bink`, `zlib`, `recastnavigation`, `xdk`) |
+| `third_party/` | Middleware and console libraries (`havok`, `bink`, `zlib`, `recastnavigation`, `xdk`), and `libadrenotools` for Android GPU drivers |
 | `port/app/` | Playable 0-stub linkers, PC title features (mouse UI, high-Hz interpolation, bots, Guide, HD logos), and menu assets |
 | `port/sdk/` | Clean-room Xbox 360 SDK replacement: Vulkan/Metal, audio, Bink, input, kernel, networking, VMX, XAM, XHV |
 | `port/data/` | Load-time `.map` endian swapper, texture untiler/transcoder, and HD fonts |
