@@ -19,6 +19,8 @@ public final class Halo3GameActivity extends NativeActivity {
         GpuDrivers.applyToProcess(this);
         // The chosen console region, before the Android-locale defaults below (which do not overwrite).
         GameLocale.applyToProcess(this);
+        // The rumble strength the launcher's Settings chose (input_android.c calls ControllerRumble.vibrate).
+        ControllerRumble.applyToProcess(this);
         String pack = getIntent().getStringExtra("shaderPack");
         String data = getIntent().getStringExtra("userData");
         try {

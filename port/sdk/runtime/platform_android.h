@@ -2,6 +2,7 @@
 #define PORT_PLATFORM_ANDROID_H
 
 #include <android/input.h>
+#include <android/native_activity.h>
 #include <android/native_window.h>
 
 #ifdef __cplusplus
@@ -26,6 +27,7 @@ void port_android_window_focus(int focused);
 void port_window_input_lock(void);
 void port_window_input_unlock(void);
 int32_t port_android_input(AInputEvent *event);
+void port_android_input_init(ANativeActivity *activity); // controller rumble (ControllerRumble.java)
 
 #ifdef __cplusplus
 }
