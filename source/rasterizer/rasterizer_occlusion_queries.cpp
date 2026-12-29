@@ -53,6 +53,9 @@ void rasterizer_occlusions_retrieve(long pool_index)
                 query->pending = false;
                 query->result = data.ZPass;
                 query->available = true;
+#ifdef HALO3_64BIT
+                query->frame_index = frame_index;
+#endif
                 break;
             default:
                 query->device_query->Release();
@@ -61,8 +64,17 @@ void rasterizer_occlusions_retrieve(long pool_index)
                 break;
             }
         }
+#ifdef HALO3_64BIT
+        // PC backends queue up to 3-4 frames in flight behind an async record/submit pipeline, so an
+        // in-flight occlusion query routinely takes 4-5 frames to resolve at uncapped FPS. Refreshing
+        // frame_index on S_OK (above) and allowing pending queries more headroom prevents active lens
+        // flare queries from being evicted before lens_flares_render() reads them.
+        if (frame_index - query->frame_index > (query->pending ? 16 : 3))
+            pool->remove_entry(index);
+#else
         if (frame_index - query->frame_index > 3)
             pool->remove_entry(index);
+#endif
     }
 }
 
