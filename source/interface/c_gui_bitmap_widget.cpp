@@ -511,6 +511,11 @@ extern "C" void c_gui_bitmap_widget_render(const s_gui_bitmap_widget_render_data
         gui_real_rectangle2d effective_bounds = render_data->projected_bounds;
         const port_cui_canvas canvas(*window_bounds);
         bool full_bleed = false;
+        // A laid-out panel that reaches the 16:9 layout's top or bottom edge
+        // keeps its own height, but its edge row continues to the screen edge
+        // in a strip (y0..y1 in window pixels), as the stretched quad showed.
+        bool edge_strip[2] = {false, false};
+        float edge_strip_y[2][2] = {{0.0f, 0.0f}, {0.0f, 0.0f}};
         {
             const float win_w = (float)(window_bounds->x1 - window_bounds->x0);
             const float win_h = (float)(window_bounds->y1 - window_bounds->y0);
@@ -520,17 +525,42 @@ extern "C" void c_gui_bitmap_widget_render(const s_gui_bitmap_widget_render_data
             const real_point2d *p = effective_bounds.points;
             const bool axis_aligned = fabsf(p[0].y - p[2].y) < 2.0f && fabsf(p[1].y - p[3].y) < 2.0f &&
                                       fabsf(p[0].x - p[1].x) < 2.0f && fabsf(p[2].x - p[3].x) < 2.0f;
+            // Vertical extension to the screen edge stretches a bitmap's
+            // texture (baked-in separators, header bands) away from the
+            // unscaled text laid out on it. Only extend quads with no
+            // layout-aligned content: screen-space blur backdrops and quads
+            // spanning the whole canvas width.
+            const bool blur_backdrop = ((render_data->flags >> 2) & 1) != 0;
+            const bool extend_vertically = blur_backdrop || width >= canvas.width - tol;
             if (axis_aligned && height >= 8.0f * canvas.scale)
             {
                 if (canvas_y0 > 0.5f && p[0].y > 0.0f && p[0].y <= canvas_y0 + tol)
                 {
-                    effective_bounds.points[0].y = 0.0f;
-                    effective_bounds.points[2].y = 0.0f;
+                    if (extend_vertically)
+                    {
+                        effective_bounds.points[0].y = 0.0f;
+                        effective_bounds.points[2].y = 0.0f;
+                    }
+                    else
+                    {
+                        edge_strip[0] = true;
+                        edge_strip_y[0][0] = 0.0f;
+                        edge_strip_y[0][1] = p[0].y;
+                    }
                 }
                 if (canvas_y1 < win_h - 0.5f && p[1].y < win_h && p[1].y >= canvas_y1 - tol)
                 {
-                    effective_bounds.points[1].y = win_h;
-                    effective_bounds.points[3].y = win_h;
+                    if (extend_vertically)
+                    {
+                        effective_bounds.points[1].y = win_h;
+                        effective_bounds.points[3].y = win_h;
+                    }
+                    else
+                    {
+                        edge_strip[1] = true;
+                        edge_strip_y[1][0] = p[1].y;
+                        edge_strip_y[1][1] = win_h;
+                    }
                 }
                 // Full-size quads also occur in sliding panes. Extend a backdrop
                 // into the wings only while its projected quad covers the canvas.
@@ -561,6 +591,7 @@ extern "C" void c_gui_bitmap_widget_render(const s_gui_bitmap_widget_render_data
         long shader_index = NONE;
         float u0 = 0.0f, texture_top = 0.0f, u1 = 1.0f, texture_bottom = 1.0f;
         bool flipped = false;
+        bool edge_strip_source = false;
         if ((bool)((render_data->flags >> 1) & 1))
         {
             s_dynamic_render_target *target = c_gui_bitmap_widget_get_dynamic_target();
@@ -692,6 +723,7 @@ extern "C" void c_gui_bitmap_widget_render(const s_gui_bitmap_widget_render_data
             bitmap =
                 get_bitmap_and_hardware_format(render_data->bitmap_definition_index, render_data->sprite.sequence_index,
                                                render_data->sprite.frame_index, &texture);
+            edge_strip_source = bitmap != NULL;
             if (render_data->sprite.sequence_index != NONE && render_data->sprite.frame_index != NONE)
             {
                 real_rectangle2d *bounds = bitmap_group_get_sprite_bounds_from_sequence(
@@ -722,27 +754,33 @@ extern "C" void c_gui_bitmap_widget_render(const s_gui_bitmap_widget_render_data
             gui_real_rectangle2d bounds = effective_bounds;
             memset(&parameters, 0, sizeof(parameters));
             c_gui_bitmap_widget_offset_bounds(4, &bounds, &window_origin, true);
-            rasterizer_vertex_screen vertices[4];
-            vertices[0].color = vertices[1].color = vertices[2].color = vertices[3].color = render_data->tint;
-            vertices[0].u = render_data->texture_offset.x + u0;
-            vertices[0].v = render_data->texture_offset.y + texture_top;
-            vertices[0].x = bounds.points[0].x;
-            vertices[0].y = bounds.points[0].y;
-            vertices[flipped ? 3 : 1].u = render_data->texture_offset.x + u1;
-            vertices[flipped ? 3 : 1].v = render_data->texture_offset.y + texture_top;
-            vertices[1].x = bounds.points[2].x;
-            vertices[1].y = bounds.points[2].y;
-            vertices[2].u = render_data->texture_offset.x + u1;
-            vertices[2].v = render_data->texture_offset.y + texture_bottom;
-            vertices[2].x = bounds.points[3].x;
-            vertices[2].y = bounds.points[3].y;
-            vertices[flipped ? 1 : 3].u = render_data->texture_offset.x + u0;
-            vertices[flipped ? 1 : 3].v = render_data->texture_offset.y + texture_bottom;
-            vertices[3].x = bounds.points[1].x;
-            vertices[3].y = bounds.points[1].y;
             calculate_aspect_ratio_scaling();
             real_vector2d scale = g_interface_aspect_ratio_scaling;
-            rasterizer_scale_screen_vertices(vertices, 4, &scale);
+            // The quad's corners from top-left clockwise, sampling texture
+            // columns tu0..tu1 and rows tv0..tv1 (transposed when flipped).
+            auto build_vertices = [&](rasterizer_vertex_screen *vertices, const gui_real_rectangle2d &quad, float tu0,
+                                      float tu1, float tv0, float tv1) {
+                vertices[0].color = vertices[1].color = vertices[2].color = vertices[3].color = render_data->tint;
+                vertices[0].u = render_data->texture_offset.x + tu0;
+                vertices[0].v = render_data->texture_offset.y + tv0;
+                vertices[0].x = quad.points[0].x;
+                vertices[0].y = quad.points[0].y;
+                vertices[flipped ? 3 : 1].u = render_data->texture_offset.x + tu1;
+                vertices[flipped ? 3 : 1].v = render_data->texture_offset.y + tv0;
+                vertices[1].x = quad.points[2].x;
+                vertices[1].y = quad.points[2].y;
+                vertices[2].u = render_data->texture_offset.x + tu1;
+                vertices[2].v = render_data->texture_offset.y + tv1;
+                vertices[2].x = quad.points[3].x;
+                vertices[2].y = quad.points[3].y;
+                vertices[flipped ? 1 : 3].u = render_data->texture_offset.x + tu0;
+                vertices[flipped ? 1 : 3].v = render_data->texture_offset.y + tv1;
+                vertices[3].x = quad.points[1].x;
+                vertices[3].y = quad.points[1].y;
+                rasterizer_scale_screen_vertices(vertices, 4, &scale);
+            };
+            rasterizer_vertex_screen vertices[4];
+            build_vertices(vertices, bounds, u0, u1, texture_top, texture_bottom);
             parameters.texture_address[0] =
                 render_data->texture_offset.x != 0.0f || render_data->texture_offset.y != 0.0f;
             parameters.scale1.i = parameters.scale1.j = 1.0f;
@@ -766,6 +804,34 @@ extern "C" void c_gui_bitmap_widget_render(const s_gui_bitmap_widget_render_data
             // compositing quad (also used for model previews) is a CUI draw.
             port_cui_widget_scissor scissor(*window_bounds, canvas, full_bleed);
             rasterizer_draw_dynamic_screen_quad(&parameters, vertices);
+            // Edge strips: the panel's first (top) or last (bottom) texel row
+            // repeated to the screen edge, half a texel inside so filtering
+            // never reaches the opposite edge or a neighbouring sprite.
+            if (edge_strip_source && (edge_strip[0] || edge_strip[1]))
+            {
+                // A flipped bitmap is drawn transposed: the screen's vertical
+                // runs along its columns (u), so its edge texels are columns.
+                const float texels = (float)(flipped ? bitmap->width : bitmap->height);
+                const float t0 = flipped ? u0 : texture_top;
+                const float t1 = flipped ? u1 : texture_bottom;
+                const float inset = (t1 >= t0 ? 0.5f : -0.5f) / (texels > 0.0f ? texels : 1.0f);
+                for (long side = 0; side < 2; side++)
+                {
+                    if (!edge_strip[side])
+                        continue;
+                    gui_real_rectangle2d strip = effective_bounds;
+                    strip.points[0].y = strip.points[2].y = edge_strip_y[side][0];
+                    strip.points[1].y = strip.points[3].y = edge_strip_y[side][1];
+                    c_gui_bitmap_widget_offset_bounds(4, &strip, &window_origin, true);
+                    const float t = side == 0 ? t0 + inset : t1 - inset;
+                    rasterizer_vertex_screen strip_vertices[4];
+                    if (flipped)
+                        build_vertices(strip_vertices, strip, t, t, texture_top, texture_bottom);
+                    else
+                        build_vertices(strip_vertices, strip, u0, u1, t, t);
+                    rasterizer_draw_dynamic_screen_quad(&parameters, strip_vertices);
+                }
+            }
             c_rasterizer::clear_sampler_textures(sampler_mask);
         }
     }
